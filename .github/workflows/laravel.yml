@@ -2,9 +2,6 @@ name: Laravel foundation
 
 on:
   pull_request:
-    paths:
-      - 'applications/client-portal/**'
-      - '.github/workflows/laravel.yml'
   push:
     branches: [main]
     paths:
