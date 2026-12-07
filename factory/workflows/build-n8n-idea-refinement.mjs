@@ -20,36 +20,49 @@ const eligible = rows.filter(issue => {
 });
 eligible.sort((a, b) => a.number - b.number);
 if (!eligible.length) return [];
-const issue = eligible[0];
-if (typeof issue.title !== 'string' || typeof issue.body !== 'string' || issue.body.length > 12000) {
-  throw new Error('Issue #' + issue.number + ' needs a title and body of at most 12000 characters.');
-}
-if ((issue.comments || 0) > 100) {
-  throw new Error('Issue #' + issue.number + ' has more than 100 comments; manual review is required.');
-}
-return [{json: {
+return eligible.map(issue => ({json: {
   number: issue.number,
   title: issue.title,
   body: issue.body,
   url: issue.html_url,
+  comments: issue.comments || 0,
   commentPage: 1,
-}}];`,
+}}));`,
   checkComments: String.raw`
-const issue = $('Select Issue').first().json;
-const rows = $input.all().flatMap(item => Array.isArray(item.json) ? item.json : [item.json]);
-const comments = rows.filter(comment => typeof comment.body === 'string');
-const marker = '<!-- bsf-refinement-v1 issue:' + issue.number + ' -->';
-if (comments.some(comment => comment.body.includes(marker))) return [];
-const ownerComments = comments.filter(comment =>
-  comment.user?.login?.toLowerCase() === 'pschaufuss' && !comment.body.includes('<!-- bsf-refinement-v1')
-);
-if (ownerComments.length > 5 || ownerComments.some(comment => comment.body.length > 4000)) {
-  throw new Error('Issue #' + issue.number + ' has too many or too-long owner comments for bounded refinement.');
+const commentsByIssue = new Map();
+for (const [index, item] of $input.all().entries()) {
+  const issue = $('Select Issue').itemMatching(index).json;
+  const comments = commentsByIssue.get(issue.number) || [];
+  if (item.json.statusCode !== 200 || !Array.isArray(item.json.body)) {
+    throw new Error('Comments request failed for issue #' + issue.number);
+  }
+  const rows = item.json.body;
+  comments.push(...rows.filter(comment => typeof comment.body === 'string'));
+  commentsByIssue.set(issue.number, comments);
 }
-return [{json: {
+for (const issue of $('Select Issue').all().map(item => item.json)) {
+  const comments = commentsByIssue.get(issue.number);
+  if (!comments) throw new Error('Comments were not checked for issue #' + issue.number);
+  const marker = '<!-- bsf-refinement-v1 issue:' + issue.number + ' -->';
+  if (comments.some(comment => comment.body.includes(marker))) continue;
+  if (typeof issue.title !== 'string' || typeof issue.body !== 'string' || issue.body.length > 12000) {
+    throw new Error('Issue #' + issue.number + ' needs a title and body of at most 12000 characters.');
+  }
+  if (issue.comments > 100) {
+    throw new Error('Issue #' + issue.number + ' has more than 100 comments; manual review is required.');
+  }
+  const ownerComments = comments.filter(comment =>
+    comment.user?.login?.toLowerCase() === 'pschaufuss' && !comment.body.includes('<!-- bsf-refinement-v1')
+  );
+  if (ownerComments.length > 5 || ownerComments.some(comment => comment.body.length > 4000)) {
+    throw new Error('Issue #' + issue.number + ' has too many or too-long owner comments for bounded refinement.');
+  }
+  return [{json: {
   ...issue,
   ownerComments: ownerComments.map(comment => ({url: comment.html_url, body: comment.body})),
-}}];`,
+  }}];
+}
+return [];`,
   prepareRefining: String.raw`
 const issue = $input.first().json;
 const states = ${JSON.stringify(states)};
@@ -163,13 +176,13 @@ function node(name, type, typeVersion, parameters, position, extra = {}) {
   return {id, name, type, typeVersion, parameters, position, ...extra};
 }
 
-function githubRequest(name, method, url, position, jsonBody) {
+function githubRequest(name, method, url, position, jsonBody, options = {}) {
   const parameters = {
     method,
     url,
     authentication: 'predefinedCredentialType',
     nodeCredentialType: 'githubApi',
-    options: {},
+    options,
   };
   if (jsonBody) Object.assign(parameters, {sendBody: true, specifyBody: 'json', jsonBody});
   return node(name, 'n8n-nodes-base.httpRequest', 4.2, parameters, position);
@@ -187,9 +200,9 @@ export function buildWorkflow() {
     githubRequest('List Ideas', 'GET',
       'https://api.github.com/repos/' + repository + '/issues?state=open&labels=Ideas&per_page=100', [240, 100]),
     codeNode('Select Issue', code.selectIssue, [460, 100]),
-    {...githubRequest('List Comments', 'GET',
+    githubRequest('List Comments', 'GET',
       "={{ 'https://api.github.com/repos/" + repository + "/issues/' + $json.number + '/comments?per_page=100&page=' + $json.commentPage }}",
-      [680, 100]), alwaysOutputData: true},
+      [680, 100], undefined, {response: {response: {fullResponse: true, responseFormat: 'json'}}}),
     codeNode('Check Comments', code.checkComments, [900, 100]),
     githubRequest('Re-read Idea', 'GET',
       "={{ 'https://api.github.com/repos/" + repository + "/issues/' + $json.number }}", [1120, 100]),
@@ -209,7 +222,7 @@ export function buildWorkflow() {
       "={{ 'https://api.github.com/repos/" + repository + "/issues/' + $json.number + '/comments' }}", [2440, 100],
       '={{ JSON.stringify({body: $json.commentBody}) }}'),
     githubRequest('Re-read Refining', 'GET',
-      "={{ 'https://api.github.com/repos/" + repository + "/issues/' + $('Select Issue').first().json.number }}",
+      "={{ 'https://api.github.com/repos/" + repository + "/issues/' + $('Check Comments').first().json.number }}",
       [2660, 100]),
     codeNode('Prepare Ready', code.prepareReady, [2880, 100]),
     githubRequest('Set Ready for Approval', 'PATCH',

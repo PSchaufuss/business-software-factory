@@ -57,7 +57,7 @@
       "typeVersion": 2,
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "\nconst rows = $input.all().flatMap(item => Array.isArray(item.json) ? item.json : [item.json]);\nconst states = [\"Ideas\",\"Refining\",\"Ready for approval\",\"Approved\",\"Building\",\"Waiting for you\",\"Stuck\",\"Your QA\",\"Done\"];\nconst eligible = rows.filter(issue => {\n  if (!Number.isInteger(issue.number) || issue.pull_request || issue.state !== 'open') return false;\n  const labels = (issue.labels || []).map(label => typeof label === 'string' ? label : label.name);\n  return labels.filter(label => states.includes(label)).length === 1 && labels.includes('Ideas');\n});\neligible.sort((a, b) => a.number - b.number);\nif (!eligible.length) return [];\nconst issue = eligible[0];\nif (typeof issue.title !== 'string' || typeof issue.body !== 'string' || issue.body.length > 12000) {\n  throw new Error('Issue #' + issue.number + ' needs a title and body of at most 12000 characters.');\n}\nif ((issue.comments || 0) > 100) {\n  throw new Error('Issue #' + issue.number + ' has more than 100 comments; manual review is required.');\n}\nreturn [{json: {\n  number: issue.number,\n  title: issue.title,\n  body: issue.body,\n  url: issue.html_url,\n  commentPage: 1,\n}}];"
+        "jsCode": "\nconst rows = $input.all().flatMap(item => Array.isArray(item.json) ? item.json : [item.json]);\nconst states = [\"Ideas\",\"Refining\",\"Ready for approval\",\"Approved\",\"Building\",\"Waiting for you\",\"Stuck\",\"Your QA\",\"Done\"];\nconst eligible = rows.filter(issue => {\n  if (!Number.isInteger(issue.number) || issue.pull_request || issue.state !== 'open') return false;\n  const labels = (issue.labels || []).map(label => typeof label === 'string' ? label : label.name);\n  return labels.filter(label => states.includes(label)).length === 1 && labels.includes('Ideas');\n});\neligible.sort((a, b) => a.number - b.number);\nif (!eligible.length) return [];\nreturn eligible.map(issue => ({json: {\n  number: issue.number,\n  title: issue.title,\n  body: issue.body,\n  url: issue.html_url,\n  comments: issue.comments || 0,\n  commentPage: 1,\n}}));"
       },
       "position": [
         460,
@@ -74,13 +74,19 @@
         "url": "={{ 'https://api.github.com/repos/PSchaufuss/business-software-factory/issues/' + $json.number + '/comments?per_page=100&page=' + $json.commentPage }}",
         "authentication": "predefinedCredentialType",
         "nodeCredentialType": "githubApi",
-        "options": {}
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "responseFormat": "json"
+            }
+          }
+        }
       },
       "position": [
         680,
         100
-      ],
-      "alwaysOutputData": true
+      ]
     },
     {
       "id": "bbfea371-11bd-578e-a9d6-69714a5cf430",
@@ -89,7 +95,7 @@
       "typeVersion": 2,
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "\nconst issue = $('Select Issue').first().json;\nconst rows = $input.all().flatMap(item => Array.isArray(item.json) ? item.json : [item.json]);\nconst comments = rows.filter(comment => typeof comment.body === 'string');\nconst marker = '<!-- bsf-refinement-v1 issue:' + issue.number + ' -->';\nif (comments.some(comment => comment.body.includes(marker))) return [];\nconst ownerComments = comments.filter(comment =>\n  comment.user?.login?.toLowerCase() === 'pschaufuss' && !comment.body.includes('<!-- bsf-refinement-v1')\n);\nif (ownerComments.length > 5 || ownerComments.some(comment => comment.body.length > 4000)) {\n  throw new Error('Issue #' + issue.number + ' has too many or too-long owner comments for bounded refinement.');\n}\nreturn [{json: {\n  ...issue,\n  ownerComments: ownerComments.map(comment => ({url: comment.html_url, body: comment.body})),\n}}];"
+        "jsCode": "\nconst commentsByIssue = new Map();\nfor (const [index, item] of $input.all().entries()) {\n  const issue = $('Select Issue').itemMatching(index).json;\n  const comments = commentsByIssue.get(issue.number) || [];\n  if (item.json.statusCode !== 200 || !Array.isArray(item.json.body)) {\n    throw new Error('Comments request failed for issue #' + issue.number);\n  }\n  const rows = item.json.body;\n  comments.push(...rows.filter(comment => typeof comment.body === 'string'));\n  commentsByIssue.set(issue.number, comments);\n}\nfor (const issue of $('Select Issue').all().map(item => item.json)) {\n  const comments = commentsByIssue.get(issue.number);\n  if (!comments) throw new Error('Comments were not checked for issue #' + issue.number);\n  const marker = '<!-- bsf-refinement-v1 issue:' + issue.number + ' -->';\n  if (comments.some(comment => comment.body.includes(marker))) continue;\n  if (typeof issue.title !== 'string' || typeof issue.body !== 'string' || issue.body.length > 12000) {\n    throw new Error('Issue #' + issue.number + ' needs a title and body of at most 12000 characters.');\n  }\n  if (issue.comments > 100) {\n    throw new Error('Issue #' + issue.number + ' has more than 100 comments; manual review is required.');\n  }\n  const ownerComments = comments.filter(comment =>\n    comment.user?.login?.toLowerCase() === 'pschaufuss' && !comment.body.includes('<!-- bsf-refinement-v1')\n  );\n  if (ownerComments.length > 5 || ownerComments.some(comment => comment.body.length > 4000)) {\n    throw new Error('Issue #' + issue.number + ' has too many or too-long owner comments for bounded refinement.');\n  }\n  return [{json: {\n  ...issue,\n  ownerComments: ownerComments.map(comment => ({url: comment.html_url, body: comment.body})),\n  }}];\n}\nreturn [];"
       },
       "position": [
         900,
@@ -224,7 +230,7 @@
       "typeVersion": 4.2,
       "parameters": {
         "method": "GET",
-        "url": "={{ 'https://api.github.com/repos/PSchaufuss/business-software-factory/issues/' + $('Select Issue').first().json.number }}",
+        "url": "={{ 'https://api.github.com/repos/PSchaufuss/business-software-factory/issues/' + $('Check Comments').first().json.number }}",
         "authentication": "predefinedCredentialType",
         "nodeCredentialType": "githubApi",
         "options": {}
