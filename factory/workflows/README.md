@@ -71,4 +71,6 @@ node --test factory/workflows/n8n-idea-refinement.test.mjs
 
 These tests exercise the embedded Code nodes with synthetic data and check the
 export structure. They do not prove that the imported nodes, credentials, or live
-GitHub/OpenAI calls work. Record those results after the owner's manual import.
+GitHub/OpenAI calls work. The separate factory GitHub Actions workflow regenerates
+the export and runs these tests on relevant pull requests. Record live results
+after the owner's manual import.
