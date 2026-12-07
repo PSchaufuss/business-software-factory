@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import test from 'node:test';
-import { buildWorkflow, code } from './build-idea-refinement.mjs';
+import { buildWorkflow, code } from './build-n8n-idea-refinement.mjs';
 
 const directory = fileURLToPath(new URL('.', import.meta.url));
 const workflow = buildWorkflow();
@@ -25,7 +25,7 @@ function run(name, input, previous = {}) {
 }
 
 test('export is deterministic, inactive, connected, and contains no credential values', () => {
-  const exported = JSON.parse(readFileSync(join(directory, 'idea-refinement.json'), 'utf8'));
+  const exported = JSON.parse(readFileSync(join(directory, 'n8n-idea-refinement-workflow.json'), 'utf8'));
   assert.deepEqual(exported, workflow);
   assert.equal(exported.active, false);
   assert.equal(exported.nodes.length, 16);

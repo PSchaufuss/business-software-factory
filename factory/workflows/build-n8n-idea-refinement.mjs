@@ -238,5 +238,5 @@ export function buildWorkflow() {
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  writeFileSync(join(directory, 'idea-refinement.json'), JSON.stringify(buildWorkflow(), null, 2) + '\n');
+  writeFileSync(join(directory, 'n8n-idea-refinement-workflow.json'), JSON.stringify(buildWorkflow(), null, 2) + '\n');
 }

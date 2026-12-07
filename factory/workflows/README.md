@@ -1,7 +1,7 @@
 # Idea refinement workflow
 
-`idea-refinement.json` is the reviewable n8n export for Issue #3. It is generated from
-`build-idea-refinement.mjs` and the owner-reviewed prompt and specification template
+`n8n-idea-refinement-workflow.json` is the reviewable n8n export for Issue #3. It is generated from
+`build-n8n-idea-refinement.mjs` and the owner-reviewed prompt and specification template
 in `factory/prompts/` and `factory/templates/`. The export is inactive and contains no
 credentials.
 
@@ -50,8 +50,8 @@ not edit an Issue's state while that Issue is actively being refined.
 From the repository root:
 
 ```powershell
-node factory/workflows/build-idea-refinement.mjs
-node --test factory/workflows/idea-refinement.test.mjs
+node factory/workflows/build-n8n-idea-refinement.mjs
+node --test factory/workflows/n8n-idea-refinement.test.mjs
 ```
 
 These tests exercise the embedded Code nodes with synthetic data and check the
