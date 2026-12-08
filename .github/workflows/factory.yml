@@ -31,3 +31,6 @@ jobs:
       - run: node factory/workflows/build-n8n-feedback-refinement.mjs
       - run: git diff --exit-code -- factory/workflows/n8n-feedback-refinement-workflow.json
       - run: node --test factory/workflows/n8n-feedback-refinement.test.mjs
+      - run: node factory/workflows/build-n8n-pr-lifecycle.mjs
+      - run: git diff --exit-code -- factory/workflows/n8n-pr-to-qa-workflow.json factory/workflows/n8n-qa-to-done-workflow.json
+      - run: node --test factory/workflows/n8n-pr-lifecycle.test.mjs
