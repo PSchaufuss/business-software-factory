@@ -2,6 +2,8 @@
 
 Source: [official final project, version 2, 25 November 2026](https://vogelsang.github.io/AI-Agenter-E2026-public/projects/factory-project.html). Checked on 4 December 2026. A checked box requires observable evidence, not merely a design.
 
+For a synthetic Basic A demonstration, see the [factory walkthrough](demo-walkthrough.md).
+
 ## Basic A
 
 - [x] One repository contains the factory foundation and a separate product case folder.
