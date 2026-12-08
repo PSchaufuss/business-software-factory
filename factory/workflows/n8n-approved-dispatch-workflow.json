@@ -1,0 +1,670 @@
+{
+  "name": "BSF - Dispatch Approved",
+  "active": false,
+  "nodes": [
+    {
+      "id": "9c98beb2-9fdf-5347-ab2d-d4b09175370f",
+      "name": "Every 5 minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 5
+            }
+          ]
+        }
+      },
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": "d82c2edd-220b-50e5-a791-0c1dfedd3049",
+      "name": "Manual test",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "parameters": {},
+      "position": [
+        0,
+        200
+      ]
+    },
+    {
+      "id": "0ee2928c-c347-54cd-af36-a69a3b4297c9",
+      "name": "List Approved",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "GET",
+        "url": "https://api.github.com/repos/PSchaufuss/business-software-factory/issues?state=open&labels=Approved&per_page=100",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "position": [
+        220,
+        100
+      ]
+    },
+    {
+      "id": "fff59eb5-dc5a-5257-ada2-bbb63c036f39",
+      "name": "List Building",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "GET",
+        "url": "https://api.github.com/repos/PSchaufuss/business-software-factory/issues?state=open&labels=Building&per_page=100",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "position": [
+        440,
+        100
+      ]
+    },
+    {
+      "id": "6dbbf746-0d48-55a2-a5bd-44725197c20d",
+      "name": "Select Candidate",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "\nconst states = [\"Ideas\",\"Refining\",\"Ready for approval\",\"Approved\",\"Building\",\"Waiting for you\",\"Stuck\",\"Your QA\",\"Done\"];\nconst approved = $('List Approved').first().json;\nconst building = $input.first().json;\nfor (const [name, response] of [['Approved', approved], ['Building', building]]) {\n  if (response.statusCode !== 200 || !Array.isArray(response.body))\n    throw new Error('Could not list ' + name + ' Issues; no task was dispatched.');\n  if (response.body.length === 100)\n    throw new Error(name + ' list reached 100 Issues; pagination is required before dispatch.');\n}\nconst isIssue = issue => Number.isInteger(issue.number) && issue.state === 'open' && !issue.pull_request;\nconst labelsOf = issue => (issue.labels || []).map(label => typeof label === 'string' ? label : label.name);\nif (building.body.some(issue => isIssue(issue) && labelsOf(issue).includes('Building'))) return [];\nconst candidates = approved.body.filter(issue => isIssue(issue) && labelsOf(issue).includes('Approved'));\ncandidates.sort((a, b) => {\n  const first = Date.parse(a.created_at);\n  const second = Date.parse(b.created_at);\n  if (!Number.isFinite(first) || !Number.isFinite(second))\n    throw new Error('Approved Issue has an invalid creation time; no task was dispatched.');\n  return first - second || a.number - b.number;\n});\nif (!candidates.length) return [];\nreturn [{json: {number: candidates[0].number}}];"
+      },
+      "position": [
+        660,
+        100
+      ]
+    },
+    {
+      "id": "e6c2bf8f-899a-563f-a29a-7c774584e07e",
+      "name": "Re-read Approved",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'https://api.github.com/repos/PSchaufuss/business-software-factory/issues/' + $json.number }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "position": [
+        880,
+        100
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "b111c6ce-8711-542e-a955-8a7b1ce2013f",
+      "name": "Verify Candidate",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "\nconst response = $input.first().json;\nconst selected = $('Select Candidate').first().json;\nif (response.statusCode !== 200 || !response.body)\n  throw new Error('Could not re-read issue #' + selected.number + '; no state was changed.');\nconst issue = response.body;\nconst states = [\"Ideas\",\"Refining\",\"Ready for approval\",\"Approved\",\"Building\",\"Waiting for you\",\"Stuck\",\"Your QA\",\"Done\"];\nconst labels = (issue.labels || []).map(label => typeof label === 'string' ? label : label.name);\nif (issue.number !== selected.number || issue.state !== 'open' || issue.pull_request ||\n    labels.filter(label => states.includes(label)).join(',') !== 'Approved')\n  throw new Error('Issue #' + selected.number + ' changed or has an invalid state; no task was dispatched.');\nif (issue.comments > 100)\n  throw new Error('Issue #' + selected.number + ' has more than 100 comments; manual review is required.');\nreturn [{json: {number: selected.number}}];"
+      },
+      "position": [
+        1100,
+        100
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "b7a7bdf3-7010-5f06-af4c-688579b35078",
+      "name": "List Handoff Comments",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'https://api.github.com/repos/PSchaufuss/business-software-factory/issues/' + $json.number + '/comments?per_page=100' }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "position": [
+        1320,
+        100
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "5f71c4e2-562c-5c1e-a6fd-6cc92927d82b",
+      "name": "Prepare Handoff",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "\nconst response = $input.first().json;\nconst number = $('Verify Candidate').first().json.number;\nif (response.statusCode !== 200 || !Array.isArray(response.body))\n  throw new Error('Could not read comments on issue #' + number + '; no state was changed.');\nconst marker = '<!-- bsf-manual-handoff-v1 issue:' + number + ' -->';\nconst existing = response.body.some(comment => typeof comment.body === 'string' && comment.body.includes(marker));\nconst commentBody = marker + '\\nTask selected for Building. Branch: issue-' + number +\n  '. Owner action: start the coding agent manually.';\nreturn [{json: {number, needsComment: !existing, commentBody}}];"
+      },
+      "position": [
+        1540,
+        100
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "830fbdbd-62c6-51b3-ae7b-e1c7191b0137",
+      "name": "Needs Handoff Comment?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "handoff-required",
+              "leftValue": "={{ $json.needsComment }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ]
+        }
+      },
+      "position": [
+        1760,
+        100
+      ]
+    },
+    {
+      "id": "944a8c7c-7fff-55d6-a416-b0679c22589c",
+      "name": "Post Handoff Comment",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://api.github.com/repos/PSchaufuss/business-software-factory/issues/' + $json.number + '/comments' }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "responseFormat": "json"
+            }
+          }
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({body: $json.commentBody}) }}"
+      },
+      "position": [
+        1980,
+        0
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "259fd29a-09b3-5be1-adae-be3f30e45a20",
+      "name": "Verify Posted Comment",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "\nconst response = $input.first().json;\nconst number = $('Prepare Handoff').first().json.number;\nif (response.statusCode !== 201 || !response.body?.id)\n  throw new Error('Could not post handoff comment on issue #' + number + '; no state was changed.');\nreturn [{json: {number}}];"
+      },
+      "position": [
+        2200,
+        0
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "2068fac7-e1b3-5126-ac93-b7c96ca0b309",
+      "name": "Re-read Before Building",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'https://api.github.com/repos/PSchaufuss/business-software-factory/issues/' + $('Prepare Handoff').first().json.number }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "position": [
+        2420,
+        100
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "cb126088-eb91-5bda-a24f-6b9b02e7534f",
+      "name": "Prepare Building",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "\nconst response = $input.first().json;\nconst number = $('Prepare Handoff').first().json.number;\nif (response.statusCode !== 200 || !response.body)\n  throw new Error('Could not re-read issue #' + number + ' before Building; no state was changed.');\nconst issue = response.body;\nconst states = [\"Ideas\",\"Refining\",\"Ready for approval\",\"Approved\",\"Building\",\"Waiting for you\",\"Stuck\",\"Your QA\",\"Done\"];\nconst labels = (issue.labels || []).map(label => typeof label === 'string' ? label : label.name);\nif (issue.number !== number || issue.state !== 'open' || issue.pull_request ||\n    labels.filter(label => states.includes(label)).join(',') !== 'Approved')\n  throw new Error('Issue #' + number + ' changed state before Building; no labels were written.');\nreturn [{json: {number, labels: [...labels.filter(label => !states.includes(label)), 'Building']}}];"
+      },
+      "position": [
+        2640,
+        100
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "6e08496b-7520-5971-aec7-44c9ca2fb13c",
+      "name": "Set Building",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ 'https://api.github.com/repos/PSchaufuss/business-software-factory/issues/' + $json.number }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "responseFormat": "json"
+            }
+          }
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({labels: $json.labels}) }}"
+      },
+      "position": [
+        2860,
+        100
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "0269f303-8982-5353-a3d1-bd94fa6cb4a3",
+      "name": "Verify Building",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "\nconst response = $input.first().json;\nconst number = $('Prepare Building').first().json.number;\nif (response.statusCode !== 200 || !response.body)\n  throw new Error('Could not move issue #' + number + ' to Building; inspect its labels before retrying.');\nconst labels = (response.body.labels || []).map(label => typeof label === 'string' ? label : label.name);\nif (response.body.number !== number || !labels.includes('Building') || labels.includes('Approved'))\n  throw new Error('Issue #' + number + ' did not end in Building; inspect it before retrying.');\nreturn [{json: {number, status: 'Building'}}];"
+      },
+      "position": [
+        3080,
+        100
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "ab2fbd22-1832-5c86-a260-67ad2b1ced5b",
+      "name": "Prepare Failure Comment",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "\nconst number = $('Select Candidate').first().json.number;\nif (!Number.isInteger(number)) throw new Error('Dispatch failed before an Issue was selected.');\nreturn [{json: {\n  number,\n  commentBody: '<!-- bsf-dispatch-failure-v1 issue:' + number + ' -->\\n' +\n    'Automatic dispatch failed. Review the failed n8n execution and the current Issue state before retrying.',\n}}];"
+      },
+      "position": [
+        1760,
+        360
+      ]
+    },
+    {
+      "id": "0ddbfeb7-d37e-5e4f-ad4a-cca2f89b1f13",
+      "name": "Post Failure Comment",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://api.github.com/repos/PSchaufuss/business-software-factory/issues/' + $json.number + '/comments' }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "responseFormat": "json"
+            }
+          }
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({body: $json.commentBody}) }}"
+      },
+      "position": [
+        1980,
+        360
+      ]
+    },
+    {
+      "id": "0b7871b4-a30c-58db-aaa2-56fc121f7145",
+      "name": "Fail Execution",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "\nconst number = $('Prepare Failure Comment').first().json.number;\nthrow new Error('Dispatch failed for issue #' + number + '. A failure comment was posted; inspect this execution.');"
+      },
+      "position": [
+        2200,
+        360
+      ]
+    }
+  ],
+  "connections": {
+    "Every 5 minutes": {
+      "main": [
+        [
+          {
+            "node": "List Approved",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Manual test": {
+      "main": [
+        [
+          {
+            "node": "List Approved",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List Approved": {
+      "main": [
+        [
+          {
+            "node": "List Building",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List Building": {
+      "main": [
+        [
+          {
+            "node": "Select Candidate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Select Candidate": {
+      "main": [
+        [
+          {
+            "node": "Re-read Approved",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Re-read Approved": {
+      "main": [
+        [
+          {
+            "node": "Verify Candidate",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Failure Comment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify Candidate": {
+      "main": [
+        [
+          {
+            "node": "List Handoff Comments",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Failure Comment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List Handoff Comments": {
+      "main": [
+        [
+          {
+            "node": "Prepare Handoff",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Failure Comment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Handoff": {
+      "main": [
+        [
+          {
+            "node": "Needs Handoff Comment?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Failure Comment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Needs Handoff Comment?": {
+      "main": [
+        [
+          {
+            "node": "Post Handoff Comment",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Re-read Before Building",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Post Handoff Comment": {
+      "main": [
+        [
+          {
+            "node": "Verify Posted Comment",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Failure Comment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify Posted Comment": {
+      "main": [
+        [
+          {
+            "node": "Re-read Before Building",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Failure Comment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Re-read Before Building": {
+      "main": [
+        [
+          {
+            "node": "Prepare Building",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Failure Comment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Building": {
+      "main": [
+        [
+          {
+            "node": "Set Building",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Failure Comment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Building": {
+      "main": [
+        [
+          {
+            "node": "Verify Building",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Failure Comment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify Building": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Prepare Failure Comment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Failure Comment": {
+      "main": [
+        [
+          {
+            "node": "Post Failure Comment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Post Failure Comment": {
+      "main": [
+        [
+          {
+            "node": "Fail Execution",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Europe/Copenhagen",
+    "saveDataErrorExecution": "all"
+  },
+  "pinData": {},
+  "tags": []
+}
