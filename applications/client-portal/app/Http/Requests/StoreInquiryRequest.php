@@ -3,7 +3,6 @@
 namespace App\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
-use Illuminate\Validation\Rule;
 
 class StoreInquiryRequest extends FormRequest
 {
@@ -25,25 +24,6 @@ class StoreInquiryRequest extends FormRequest
                 }
             }],
             'cvr' => ['nullable', 'regex:/^[0-9]{8}$/'],
-            'description' => ['required', 'string', 'min:30', 'max:5000'],
-            'solution_types' => ['required', 'array', 'min:1', 'max:4', $this->exclusiveNotSure()],
-            'solution_types.*' => ['required', 'string', 'distinct', Rule::in(array_keys(config('inquiry.solution_types')))],
-            'intended_users' => ['required', 'array', 'min:1', 'max:4', $this->exclusiveNotSure()],
-            'intended_users.*' => ['required', 'string', 'distinct', Rule::in(array_keys(config('inquiry.intended_users')))],
-            'capabilities' => ['required', 'array', 'min:1', 'max:9', $this->exclusiveNotSure()],
-            'capabilities.*' => ['required', 'string', 'distinct', Rule::in(array_keys(config('inquiry.capabilities')))],
-            'starting_point' => ['required', Rule::in(array_keys(config('inquiry.starting_points')))],
-            'hosting' => ['required', Rule::in(array_keys(config('inquiry.hosting')))],
-            'maintenance' => ['required', Rule::in(array_keys(config('inquiry.maintenance')))],
         ];
-    }
-
-    private function exclusiveNotSure(): \Closure
-    {
-        return function ($attribute, $value, $fail) {
-            if (is_array($value) && count($value) > 1 && in_array('not_sure', $value, true)) {
-                $fail('Choose either a specific option or "not sure yet".');
-            }
-        };
     }
 }

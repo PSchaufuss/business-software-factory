@@ -13,11 +13,19 @@
         <dt>Description</dt><dd>{{ $inquiry->description }}</dd>
         @foreach(['solution_types' => 'Solution type', 'intended_users' => 'Intended users', 'capabilities' => 'Desired capabilities'] as $group => $heading)
             <dt>{{ $heading }}</dt>
-            <dd>@foreach($inquiry->$group as $value){{ config("inquiry.$group.$value", $value) }}@unless($loop->last), @endunless @endforeach</dd>
+            <dd>@foreach($inquiry->$group as $value){{ config("inquiry.$group.$value", $value) }}@if($value === 'other') — {{ $inquiry->{$group.'_other'} }}@endif@unless($loop->last), @endunless @endforeach</dd>
         @endforeach
-        <dt>Starting point</dt><dd>{{ config('inquiry.starting_points.'.$inquiry->starting_point, $inquiry->starting_point) }}</dd>
-        <dt>Hosting</dt><dd>{{ config('inquiry.hosting.'.$inquiry->hosting, $inquiry->hosting) }}</dd>
-        <dt>Maintenance</dt><dd>{{ config('inquiry.maintenance.'.$inquiry->maintenance, $inquiry->maintenance) }}</dd>
+        <dt>Starting point</dt><dd>{{ config('inquiry.starting_points.'.$inquiry->starting_point, $inquiry->starting_point) }}@if($inquiry->starting_point === 'other') — {{ $inquiry->starting_point_other }}@endif</dd>
+        <dt>Hosting</dt><dd>{{ config('inquiry.hosting.'.$inquiry->hosting, $inquiry->hosting) }}@if($inquiry->hosting === 'other') — {{ $inquiry->hosting_other }}@endif</dd>
+        <dt>Maintenance</dt><dd>{{ config('inquiry.maintenance.'.$inquiry->maintenance, $inquiry->maintenance) }}@if($inquiry->maintenance === 'other') — {{ $inquiry->maintenance_other }}@endif</dd>
+    </dl>
+</div>
+<div class="card">
+    <h2>Clarifications</h2>
+    <dl>
+        @foreach(\App\Support\InquiryQuestions::forAnswers(['starting_point' => $inquiry->starting_point, 'solution_types' => $inquiry->solution_types, 'capabilities' => $inquiry->capabilities]) as $key => $question)
+            <dt>{{ $question }}</dt><dd>{{ $inquiry->clarifications[$key] ?? 'Not answered' }}</dd>
+        @endforeach
     </dl>
 </div>
 <div class="card">

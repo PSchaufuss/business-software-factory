@@ -7,6 +7,10 @@ use App\Http\Middleware\EnsureOwner;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', [InquiryController::class, 'create'])->name('inquiries.create');
+Route::post('/inquiries/start', [InquiryController::class, 'start'])->middleware('throttle:10,1')->name('inquiries.start');
+Route::get('/inquiries/details', [InquiryController::class, 'details'])->name('inquiries.details');
+Route::post('/inquiries/details', [InquiryController::class, 'clarify'])->middleware('throttle:10,1')->name('inquiries.clarify');
+Route::get('/inquiries/review', [InquiryController::class, 'review'])->name('inquiries.review');
 Route::post('/inquiries', [InquiryController::class, 'store'])->middleware('throttle:5,1')->name('inquiries.store');
 Route::get('/inquiries/thank-you', [InquiryController::class, 'thankYou'])->name('inquiries.thank-you');
 
