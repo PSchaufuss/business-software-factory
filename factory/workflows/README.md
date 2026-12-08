@@ -148,3 +148,66 @@ node --test factory/workflows/n8n-approved-dispatch.test.mjs
 
 These tests use synthetic API responses. The owner must verify the imported
 workflow's credentials, nodes, and live behavior in local n8n.
+
+## Owner feedback refinement (Issue #9)
+
+`n8n-feedback-refinement-workflow.json` is a separate, inactive export generated
+by `build-n8n-feedback-refinement.mjs`. It complements the existing Ideas
+refinement workflow. Do not replace the published Ideas workflow with this file.
+
+Every five minutes, it lists open Issues whose sole factory state is
+`Ready for approval`, excluding pull requests. It reads their comments and looks
+for owner comments after the latest AI draft. Draft and automation comments are
+identified by hidden `bsf-` markers and ignored, even when the GitHub token makes
+them appear under the owner's account. It chooses the oldest eligible Issue and
+processes at most one revision per run. With no new owner feedback, it stops
+before changing state or calling OpenAI.
+
+Before changing state, it re-reads both the Issue and comments. It then moves the
+Issue to `Refining`, sends only the Issue, latest draft, selected owner feedback,
+and reviewed template to the same `gpt-6-luna` request used by the Ideas workflow,
+validates the structured output, posts a revised draft with a stable feedback ID
+marker, and returns the Issue to `Ready for approval`. It never sets `Approved`.
+Any GitHub or AI failure stops the execution visibly in n8n. A failure after the
+first state update may leave the Issue in `Refining`; the owner must inspect the
+execution and Issue before resetting it for a retry.
+
+### Owner setup in local n8n
+
+1. Review the export in the pull request. After merge, manually import
+   `factory/workflows/n8n-feedback-refinement-workflow.json` into the existing
+   local n8n at `http://localhost:5678`. Leave it unpublished during setup.
+2. Select the existing BSF GitHub credential in every GitHub HTTP Request node:
+   `List Ready Issues`, `List Candidate Comments`, `Re-read Ready`,
+   `Re-read Comments`, `Re-read Before Refining`, `Set Refining`,
+   `Re-read Before Draft`, `Post Revised Draft`, `Re-read Before Ready`, and
+   `Set Ready for Approval`. It needs repository Issues **Read and write** and
+   Metadata **Read-only**. Select the existing BSF OpenAI credential in
+   `Refine with OpenAI`. No new key is required. The model is `gpt-6-luna`, with
+   low reasoning effort, at most 2,500 output tokens, and `store: false`.
+3. Use a synthetic Issue with an existing refinement draft and the sole state
+   `Ready for approval`. Run `Manual test` without a new owner comment. The
+   execution should stop at `Select Feedback` with no OpenAI call. Add one owner
+   comment that asks for a small revision and run again. Inspect the new versioned
+   draft and confirm that the Issue returns to `Ready for approval` without an
+   `Approved` label. Run a third time and confirm there is no duplicate draft or
+   new paid call. Close the synthetic Issue after recording the results.
+4. Publish one copy only after the manual checks pass. Keep the existing Ideas
+   refinement workflow published as a separate workflow.
+
+The first 100 open Ready Issues and first 100 comments per candidate are checked.
+If either limit is reached, the workflow fails rather than silently ignoring
+newer data. It is not designed for parallel executions; do not run `Manual test`
+while its schedule is processing. GitHub label updates have no compare-and-swap
+protection, so avoid editing an Issue's state while it is being refined.
+
+Regenerate and test from the repository root:
+
+```powershell
+node factory/workflows/build-n8n-feedback-refinement.mjs
+node --test factory/workflows/n8n-feedback-refinement.test.mjs
+```
+
+These tests use synthetic data and do not prove that the imported nodes,
+credentials, or live GitHub/OpenAI calls work. Record the owner's live test
+results separately.
