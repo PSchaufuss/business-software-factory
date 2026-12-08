@@ -1,0 +1,445 @@
+{
+  "name": "BSF - QA to Done",
+  "active": false,
+  "nodes": [
+    {
+      "id": "b2dc72dc-bc72-52ae-a519-4b06e27751e6",
+      "name": "Every 5 minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 5
+            }
+          ]
+        }
+      },
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": "c4207784-78fa-599d-a4b7-2aba69866c31",
+      "name": "Manual test",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "parameters": {},
+      "position": [
+        0,
+        180
+      ]
+    },
+    {
+      "id": "5f56adbf-43e5-5cb4-a12e-ecef19224c5e",
+      "name": "List QA Issues",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "GET",
+        "url": "https://api.github.com/repos/PSchaufuss/business-software-factory/issues?state=all&labels=Your%20QA&per_page=100",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "position": [
+        220,
+        90
+      ]
+    },
+    {
+      "id": "b676d0a1-036d-5c15-a7b7-2254f03e98d5",
+      "name": "List All PRs",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "GET",
+        "url": "https://api.github.com/repos/PSchaufuss/business-software-factory/pulls?state=all&per_page=100",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "position": [
+        440,
+        90
+      ]
+    },
+    {
+      "id": "0fd4ef00-6858-59bb-ac3d-deab18ce8282",
+      "name": "Select Done Candidate",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "\nconst issues = $('List QA Issues').first().json;\nconst prs = $input.first().json;\nfor (const [name, response] of [['QA Issues', issues], ['pull requests', prs]]) {\n  if (response.statusCode !== 200 || !Array.isArray(response.body))\n    throw new Error('Could not list ' + name + '; no Done state was changed.');\n  if (response.body.length >= 100)\n    throw new Error(name + ' reached 100 records; pagination is required.');\n}\nconst states = [\"Ideas\",\"Refining\",\"Ready for approval\",\"Approved\",\"Building\",\"Waiting for you\",\"Stuck\",\"Your QA\",\"Done\"];\nconst repo = \"PSchaufuss/business-software-factory\";\nconst labelsOf = issue => (issue.labels || []).map(label => typeof label === 'string' ? label : label.name);\nconst matches = (pr, number) => pr.head?.ref === 'issue-' + number &&\n  pr.head?.repo?.full_name === repo && pr.base?.ref === 'main' && pr.base?.repo?.full_name === repo;\nconst candidates = [];\nfor (const issue of issues.body) {\n  if (!Number.isInteger(issue.number) || issue.pull_request || !labelsOf(issue).includes('Your QA')) continue;\n  const related = prs.body.filter(pr => matches(pr, issue.number));\n  if (issue.state !== 'closed' && (issue.state !== 'open' ||\n      related.some(pr => pr.state === 'open') || !related.some(pr => pr.state === 'closed'))) continue;\n  if (labelsOf(issue).filter(label => states.includes(label)).join(',') !== 'Your QA')\n    throw new Error('Issue #' + issue.number + ' has multiple factory states.');\n  if (!Number.isFinite(Date.parse(issue.created_at)))\n    throw new Error('Issue #' + issue.number + ' has an invalid creation time.');\n  const closedPr = related.filter(pr => pr.state === 'closed').sort((a, b) =>\n    Date.parse(b.closed_at || 0) - Date.parse(a.closed_at || 0))[0];\n  candidates.push({number: issue.number, prNumber: closedPr?.number || null,\n    wasClosed: issue.state === 'closed', created: Date.parse(issue.created_at)});\n}\ncandidates.sort((a, b) => a.created - b.created || a.number - b.number);\nreturn candidates.length ? [{json: candidates[0]}] : [];"
+      },
+      "position": [
+        660,
+        90
+      ]
+    },
+    {
+      "id": "80fd2d4a-1f9f-5c83-a6ca-767e0cef3aed",
+      "name": "Re-read QA Issue",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'https://api.github.com/repos/PSchaufuss/business-software-factory/issues/' + $json.number }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "position": [
+        880,
+        90
+      ]
+    },
+    {
+      "id": "8b9c12e7-604f-580d-afc8-3fb340b86d47",
+      "name": "Verify QA Issue",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "\nconst selected = $('Select Done Candidate').first().json;\nconst response = $input.first().json;\nif (response.statusCode !== 200 || !response.body)\n  throw new Error('Could not re-read issue #' + selected.number + '.');\nconst issue = response.body;\nconst states = [\"Ideas\",\"Refining\",\"Ready for approval\",\"Approved\",\"Building\",\"Waiting for you\",\"Stuck\",\"Your QA\",\"Done\"];\nconst labels = (issue.labels || []).map(label => typeof label === 'string' ? label : label.name);\nif (issue.number !== selected.number || issue.pull_request ||\n    labels.filter(label => states.includes(label)).join(',') !== 'Your QA' ||\n    (selected.wasClosed ? issue.state !== 'closed' : issue.state !== 'open'))\n  throw new Error('Issue #' + selected.number + ' changed before Done.');\nreturn [{json: {number: selected.number, prNumber: selected.prNumber,\n  wasClosed: selected.wasClosed}}];"
+      },
+      "position": [
+        1100,
+        90
+      ]
+    },
+    {
+      "id": "e0ab5203-3313-5221-a539-ba40a38a939b",
+      "name": "Issue Closed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "issue-closed",
+              "leftValue": "={{ $json.wasClosed }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ]
+        }
+      },
+      "position": [
+        1320,
+        90
+      ]
+    },
+    {
+      "id": "8ae8b54a-ca4c-599c-aa6c-e11c9b01b421",
+      "name": "Re-read Closed PR",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'https://api.github.com/repos/PSchaufuss/business-software-factory/pulls/' + $json.prNumber }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "position": [
+        1540,
+        180
+      ]
+    },
+    {
+      "id": "a87b34a3-c392-510e-af24-ee418408acd8",
+      "name": "Verify Closed PR",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "\nconst selected = $('Select Done Candidate').first().json;\nconst response = $input.first().json;\nconst repo = \"PSchaufuss/business-software-factory\";\nif (response.statusCode !== 200 || !response.body)\n  throw new Error('Could not re-read PR #' + selected.prNumber + '.');\nconst pr = response.body;\nif (pr.number !== selected.prNumber || pr.state !== 'closed' ||\n    pr.head?.ref !== 'issue-' + selected.number || pr.head?.repo?.full_name !== repo ||\n    pr.base?.ref !== 'main' || pr.base?.repo?.full_name !== repo)\n  throw new Error('PR #' + selected.prNumber + ' is not a closed issue branch PR.');\nreturn [{json: {number: selected.number, prNumber: selected.prNumber}}];"
+      },
+      "position": [
+        1760,
+        180
+      ]
+    },
+    {
+      "id": "aafb1907-d628-5a4e-a0ef-bf38de9849c0",
+      "name": "Re-read Before Done",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'https://api.github.com/repos/PSchaufuss/business-software-factory/issues/' + $('Select Done Candidate').first().json.number }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "position": [
+        1980,
+        90
+      ]
+    },
+    {
+      "id": "c98e25fe-8f93-53c0-ada7-c3fdf9017fd5",
+      "name": "Prepare Done",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "\nconst selected = $('Select Done Candidate').first().json;\nconst response = $input.first().json;\nif (response.statusCode !== 200 || !response.body)\n  throw new Error('Could not re-read issue #' + selected.number + ' before Done.');\nconst issue = response.body;\nconst states = [\"Ideas\",\"Refining\",\"Ready for approval\",\"Approved\",\"Building\",\"Waiting for you\",\"Stuck\",\"Your QA\",\"Done\"];\nconst labels = (issue.labels || []).map(label => typeof label === 'string' ? label : label.name);\nif (issue.number !== selected.number || issue.pull_request ||\n    labels.filter(label => states.includes(label)).join(',') !== 'Your QA' ||\n    (selected.wasClosed ? issue.state !== 'closed' : issue.state !== 'open'))\n  throw new Error('Issue #' + selected.number + ' changed before Done; no labels were written.');\nreturn [{json: {number: selected.number,\n  labels: [...labels.filter(label => !states.includes(label)), 'Done']}}];"
+      },
+      "position": [
+        2200,
+        90
+      ]
+    },
+    {
+      "id": "5e58ddae-1e1e-5728-a094-5d826811e66f",
+      "name": "Set Done",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ 'https://api.github.com/repos/PSchaufuss/business-software-factory/issues/' + $json.number }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "responseFormat": "json"
+            }
+          }
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({labels: $json.labels}) }}"
+      },
+      "position": [
+        2420,
+        90
+      ]
+    },
+    {
+      "id": "8d8cc3b7-f6b1-5750-a9ea-4dd37f008ea1",
+      "name": "Verify Done",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "\nconst selected = $('Select Done Candidate').first().json;\nconst response = $input.first().json;\nconst states = [\"Ideas\",\"Refining\",\"Ready for approval\",\"Approved\",\"Building\",\"Waiting for you\",\"Stuck\",\"Your QA\",\"Done\"];\nconst labels = (response.body?.labels || []).map(label => typeof label === 'string' ? label : label.name);\nif (response.statusCode !== 200 || response.body?.number !== selected.number ||\n    labels.filter(label => states.includes(label)).join(',') !== 'Done')\n  throw new Error('Issue #' + selected.number + ' did not end solely in Done.');\nreturn [{json: {number: selected.number, status: 'Done'}}];"
+      },
+      "position": [
+        2640,
+        90
+      ]
+    }
+  ],
+  "connections": {
+    "Every 5 minutes": {
+      "main": [
+        [
+          {
+            "node": "List QA Issues",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Manual test": {
+      "main": [
+        [
+          {
+            "node": "List QA Issues",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List QA Issues": {
+      "main": [
+        [
+          {
+            "node": "List All PRs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List All PRs": {
+      "main": [
+        [
+          {
+            "node": "Select Done Candidate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Select Done Candidate": {
+      "main": [
+        [
+          {
+            "node": "Re-read QA Issue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Re-read QA Issue": {
+      "main": [
+        [
+          {
+            "node": "Verify QA Issue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify QA Issue": {
+      "main": [
+        [
+          {
+            "node": "Issue Closed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Issue Closed?": {
+      "main": [
+        [
+          {
+            "node": "Re-read Before Done",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Re-read Closed PR",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Re-read Closed PR": {
+      "main": [
+        [
+          {
+            "node": "Verify Closed PR",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify Closed PR": {
+      "main": [
+        [
+          {
+            "node": "Re-read Before Done",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Re-read Before Done": {
+      "main": [
+        [
+          {
+            "node": "Prepare Done",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Done": {
+      "main": [
+        [
+          {
+            "node": "Set Done",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Done": {
+      "main": [
+        [
+          {
+            "node": "Verify Done",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Europe/Copenhagen",
+    "saveDataErrorExecution": "all"
+  },
+  "pinData": {},
+  "tags": []
+}
