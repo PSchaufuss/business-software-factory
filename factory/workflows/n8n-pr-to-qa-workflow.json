@@ -1,0 +1,395 @@
+{
+  "name": "BSF - PR to Your QA",
+  "active": false,
+  "nodes": [
+    {
+      "id": "0f28f562-20a2-5131-ae36-9dc1eae77d95",
+      "name": "Every 5 minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 5
+            }
+          ]
+        }
+      },
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": "75fbb23d-52c5-52f7-a9b1-84fbbfa55a8f",
+      "name": "Manual test",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "parameters": {},
+      "position": [
+        0,
+        180
+      ]
+    },
+    {
+      "id": "1896eacb-b0ab-595e-a276-1533fe363516",
+      "name": "List Building",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "GET",
+        "url": "https://api.github.com/repos/PSchaufuss/business-software-factory/issues?state=open&labels=Building&per_page=100",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "position": [
+        220,
+        90
+      ]
+    },
+    {
+      "id": "c1d8173f-861f-501a-ab8b-b8e8acb390bd",
+      "name": "List Open PRs",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "GET",
+        "url": "https://api.github.com/repos/PSchaufuss/business-software-factory/pulls?state=open&per_page=100",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "position": [
+        440,
+        90
+      ]
+    },
+    {
+      "id": "cfdff47a-3d86-571e-abf9-33a6de15e1e4",
+      "name": "Select QA Candidate",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "\nconst issues = $('List Building').first().json;\nconst prs = $input.first().json;\nfor (const [name, response] of [['Building Issues', issues], ['open pull requests', prs]]) {\n  if (response.statusCode !== 200 || !Array.isArray(response.body))\n    throw new Error('Could not list ' + name + '; no QA state was changed.');\n  if (response.body.length >= 100)\n    throw new Error(name + ' reached 100 records; pagination is required.');\n}\nconst states = [\"Ideas\",\"Refining\",\"Ready for approval\",\"Approved\",\"Building\",\"Waiting for you\",\"Stuck\",\"Your QA\",\"Done\"];\nconst repo = \"PSchaufuss/business-software-factory\";\nconst labelsOf = issue => (issue.labels || []).map(label => typeof label === 'string' ? label : label.name);\nconst matches = (pr, number) => pr.state === 'open' && !pr.draft &&\n  pr.head?.ref === 'issue-' + number && pr.head?.repo?.full_name === repo &&\n  pr.base?.ref === 'main' && pr.base?.repo?.full_name === repo;\nconst candidates = [];\nfor (const issue of issues.body) {\n  if (!Number.isInteger(issue.number) || issue.state !== 'open' || issue.pull_request ||\n      !labelsOf(issue).includes('Building')) continue;\n  const linked = prs.body.filter(pr => matches(pr, issue.number));\n  if (!linked.length) continue;\n  if (labelsOf(issue).filter(label => states.includes(label)).join(',') !== 'Building')\n    throw new Error('Issue #' + issue.number + ' has multiple factory states.');\n  if (linked.length !== 1) throw new Error('Issue #' + issue.number + ' has multiple matching open PRs.');\n  if (!Number.isFinite(Date.parse(issue.created_at)))\n    throw new Error('Issue #' + issue.number + ' has an invalid creation time.');\n  candidates.push({number: issue.number, prNumber: linked[0].number, created: Date.parse(issue.created_at)});\n}\ncandidates.sort((a, b) => a.created - b.created || a.number - b.number);\nreturn candidates.length ? [{json: candidates[0]}] : [];"
+      },
+      "position": [
+        660,
+        90
+      ]
+    },
+    {
+      "id": "46431245-6339-53b3-a633-cbca835b7044",
+      "name": "Re-read Building",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'https://api.github.com/repos/PSchaufuss/business-software-factory/issues/' + $json.number }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "position": [
+        880,
+        90
+      ]
+    },
+    {
+      "id": "0156832b-db4b-524f-a27e-a2bcc9faf68c",
+      "name": "Verify Building",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "\nconst selected = $('Select QA Candidate').first().json;\nconst response = $input.first().json;\nif (response.statusCode !== 200 || !response.body)\n  throw new Error('Could not re-read issue #' + selected.number + '.');\nconst issue = response.body;\nconst states = [\"Ideas\",\"Refining\",\"Ready for approval\",\"Approved\",\"Building\",\"Waiting for you\",\"Stuck\",\"Your QA\",\"Done\"];\nconst labels = (issue.labels || []).map(label => typeof label === 'string' ? label : label.name);\nif (issue.number !== selected.number || issue.state !== 'open' || issue.pull_request ||\n    labels.filter(label => states.includes(label)).join(',') !== 'Building')\n  throw new Error('Issue #' + selected.number + ' is no longer solely Building.');\nreturn [{json: {number: selected.number, prNumber: selected.prNumber}}];"
+      },
+      "position": [
+        1100,
+        90
+      ]
+    },
+    {
+      "id": "3d8d0b12-c42b-5fa7-af78-9ae427dcf76c",
+      "name": "Re-read Open PR",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'https://api.github.com/repos/PSchaufuss/business-software-factory/pulls/' + $json.prNumber }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "position": [
+        1320,
+        90
+      ]
+    },
+    {
+      "id": "5896c655-6504-56db-a99f-4fb61e3bb15e",
+      "name": "Verify Open PR",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "\nconst selected = $('Select QA Candidate').first().json;\nconst response = $input.first().json;\nconst repo = \"PSchaufuss/business-software-factory\";\nif (response.statusCode !== 200 || !response.body)\n  throw new Error('Could not re-read PR #' + selected.prNumber + '.');\nconst pr = response.body;\nif (pr.number !== selected.prNumber || pr.state !== 'open' || pr.draft ||\n    pr.head?.ref !== 'issue-' + selected.number || pr.head?.repo?.full_name !== repo ||\n    pr.base?.ref !== 'main' || pr.base?.repo?.full_name !== repo ||\n    typeof pr.body !== 'string' || !pr.body.trim())\n  throw new Error('PR #' + selected.prNumber + ' is not a ready, summarized issue branch PR.');\nreturn [{json: {number: selected.number, prNumber: selected.prNumber}}];"
+      },
+      "position": [
+        1540,
+        90
+      ]
+    },
+    {
+      "id": "c2ca8aa7-5c05-54e9-a554-65d0c9c3680a",
+      "name": "Re-read Before QA",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'https://api.github.com/repos/PSchaufuss/business-software-factory/issues/' + $json.number }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "position": [
+        1760,
+        90
+      ]
+    },
+    {
+      "id": "b12d3d0e-8734-508e-a5a9-4dc622d50534",
+      "name": "Prepare QA",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "\nconst selected = $('Select QA Candidate').first().json;\nconst response = $input.first().json;\nif (response.statusCode !== 200 || !response.body)\n  throw new Error('Could not re-read issue #' + selected.number + ' before QA.');\nconst issue = response.body;\nconst states = [\"Ideas\",\"Refining\",\"Ready for approval\",\"Approved\",\"Building\",\"Waiting for you\",\"Stuck\",\"Your QA\",\"Done\"];\nconst labels = (issue.labels || []).map(label => typeof label === 'string' ? label : label.name);\nif (issue.number !== selected.number || issue.state !== 'open' || issue.pull_request ||\n    labels.filter(label => states.includes(label)).join(',') !== 'Building')\n  throw new Error('Issue #' + selected.number + ' changed before QA; no labels were written.');\nreturn [{json: {number: selected.number, prNumber: selected.prNumber,\n  labels: [...labels.filter(label => !states.includes(label)), 'Your QA']}}];"
+      },
+      "position": [
+        1980,
+        90
+      ]
+    },
+    {
+      "id": "3e941a5b-6ab0-5536-a6cd-f8f324db5b61",
+      "name": "Set Your QA",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ 'https://api.github.com/repos/PSchaufuss/business-software-factory/issues/' + $json.number }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "responseFormat": "json"
+            }
+          }
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({labels: $json.labels}) }}"
+      },
+      "position": [
+        2200,
+        90
+      ]
+    },
+    {
+      "id": "9dd91be0-a6d6-57ed-a139-cdc6d3c72403",
+      "name": "Verify Your QA",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "\nconst selected = $('Select QA Candidate').first().json;\nconst response = $input.first().json;\nconst states = [\"Ideas\",\"Refining\",\"Ready for approval\",\"Approved\",\"Building\",\"Waiting for you\",\"Stuck\",\"Your QA\",\"Done\"];\nconst labels = (response.body?.labels || []).map(label => typeof label === 'string' ? label : label.name);\nif (response.statusCode !== 200 || response.body?.number !== selected.number ||\n    labels.filter(label => states.includes(label)).join(',') !== 'Your QA')\n  throw new Error('Issue #' + selected.number + ' did not end solely in Your QA.');\nreturn [{json: {number: selected.number, prNumber: selected.prNumber, status: 'Your QA'}}];"
+      },
+      "position": [
+        2420,
+        90
+      ]
+    }
+  ],
+  "connections": {
+    "Every 5 minutes": {
+      "main": [
+        [
+          {
+            "node": "List Building",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Manual test": {
+      "main": [
+        [
+          {
+            "node": "List Building",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List Building": {
+      "main": [
+        [
+          {
+            "node": "List Open PRs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List Open PRs": {
+      "main": [
+        [
+          {
+            "node": "Select QA Candidate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Select QA Candidate": {
+      "main": [
+        [
+          {
+            "node": "Re-read Building",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Re-read Building": {
+      "main": [
+        [
+          {
+            "node": "Verify Building",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify Building": {
+      "main": [
+        [
+          {
+            "node": "Re-read Open PR",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Re-read Open PR": {
+      "main": [
+        [
+          {
+            "node": "Verify Open PR",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify Open PR": {
+      "main": [
+        [
+          {
+            "node": "Re-read Before QA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Re-read Before QA": {
+      "main": [
+        [
+          {
+            "node": "Prepare QA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare QA": {
+      "main": [
+        [
+          {
+            "node": "Set Your QA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Your QA": {
+      "main": [
+        [
+          {
+            "node": "Verify Your QA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Europe/Copenhagen",
+    "saveDataErrorExecution": "all"
+  },
+  "pinData": {},
+  "tags": []
+}
