@@ -28,3 +28,6 @@ jobs:
       - run: node factory/workflows/build-n8n-approved-dispatch.mjs
       - run: git diff --exit-code -- factory/workflows/n8n-approved-dispatch-workflow.json
       - run: node --test factory/workflows/n8n-approved-dispatch.test.mjs
+      - run: node factory/workflows/build-n8n-feedback-refinement.mjs
+      - run: git diff --exit-code -- factory/workflows/n8n-feedback-refinement-workflow.json
+      - run: node --test factory/workflows/n8n-feedback-refinement.test.mjs
