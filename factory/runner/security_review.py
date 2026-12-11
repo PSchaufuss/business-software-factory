@@ -13,6 +13,7 @@ REVIEW_DIR = ROOT / ".local" / "security-reviews"
 MAX_PATCH = 30_000
 FINDING_KEYS = {"severity", "location", "evidence", "recommendation"}
 RECOMMENDED_REVIEW_MODEL = "gpt-6.2-astra"
+RECOMMENDED_REVIEW_EFFORT = "low"
 
 
 def git(*args):
@@ -52,6 +53,7 @@ def prepare(folder, base, feedback_file):
     packet = {
         "role": "Security review",
         "recommended_model": RECOMMENDED_REVIEW_MODEL,
+        "recommended_reasoning_effort": RECOMMENDED_REVIEW_EFFORT,
         "source": source,
         "prompt_sha256": digest(prompt),
         "change_sha256": digest(patch),
@@ -69,7 +71,7 @@ def is_text(value):
     return isinstance(value, str) and bool(value.strip())
 
 
-def record(folder, response_file, model=None):
+def record(folder, response_file, model=None, effort=None):
     packet = json.loads((folder / "review.json").read_text(encoding="utf-8"))
     raw = read_review_file(response_file)
     if len(raw) > 25_000:
@@ -95,7 +97,8 @@ def record(folder, response_file, model=None):
         f"Prompt SHA-256: `{packet['prompt_sha256']}`",
         f"Change SHA-256: `{packet['change_sha256']}`", "",
         "Advisory report for owner review.", "", "## Model selected by the owner", "",
-        literal(model) if model else "Not recorded.", "", "## Summary", "",
+        literal(model) if model else "Not recorded.", "",
+        f"Reasoning effort: {effort or 'Not recorded.'}", "", "## Summary", "",
         literal(result["summary"]), "", "## Findings", "",
     ]
     if not result["findings"]:
@@ -129,13 +132,15 @@ def main():
     record_cli.add_argument("name")
     record_cli.add_argument("response", type=Path)
     record_cli.add_argument("--model", help="Model you selected when submitting the review prompt")
+    record_cli.add_argument("--effort", choices=("low", "medium", "high", "xhigh", "max"),
+                            help="Reasoning effort you selected when submitting the review prompt")
     args = parser.parse_args()
     if not args.name or not all(c.isascii() and (c.isalnum() or c in "-_") for c in args.name):
         parser.error("Use only ASCII letters, numbers, hyphens and underscores in the review name.")
     folder = REVIEW_DIR / args.name
     try:
         result = (prepare(folder, args.base, args.feedback) if args.action == "prepare"
-                  else record(folder, args.response, args.model))
+                  else record(folder, args.response, args.model, args.effort))
     except (ValueError, OSError, subprocess.SubprocessError) as exc:
         parser.exit(1, f"Security review: {exc}\n")
     print(result)

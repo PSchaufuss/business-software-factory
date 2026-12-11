@@ -22,13 +22,15 @@ python factory/runner/runner.py recover
 
 `once` handles at most one eligible Issue. `serve` polls until stopped and holds a local single-worker lock. Keep it running in a local terminal for the first live trial; automatic startup is a separate setup step. `status` shows current jobs and the 50 newest local events. SQLite and worktrees are under ignored `.local/runner/` and `.runner-worktrees/`. Do not delete these directories while a job is active.
 
+`serve` first checks GitHub on startup and repeats the check at the configured interval. n8n assigns the `Building` label, which makes the Issue eligible for the runner's next check.
+
 ## Model choices
 
 | Role | Model | Where to configure it |
 | --- | --- | --- |
 | Idea refinement and owner feedback | GPT-6 Luna | The existing n8n Responses API request uses `gpt-6-luna` for both workflows. It is an economical choice for a bounded task with structured output. |
 | Coding | GPT-6.2 Sol | The runner passes `gpt-6.2-sol` to Codex CLI by default. It balances coding and testing ability against subscription usage. Use `--model gpt-6.2-astra` when you deliberately want to run a difficult task with a stronger model. |
-| Manual security review | GPT-6.2 Astra | Select Astra in a fresh ChatGPT Work session for the review. The extra reasoning is useful when checking evidence and explaining uncertainty across trust boundaries. Record the model you actually selected alongside the report. |
+| Manual security review | GPT-6.2 Astra, Light | Select Astra with Light reasoning in a fresh ChatGPT Work session. Move to Medium for a review that needs closer analysis. Record the model and reasoning effort you actually selected alongside the report. |
 
 The local n8n workflow uses the API credential configured in n8n. Coding jobs use the signed-in Codex CLI. The manual review uses the ChatGPT Work session you select. Keep the model and diff fixed when comparing the effect of owner feedback. See [model selection](https://developers.openai.com/api/docs/guides/model-selection) and [ChatGPT Work and Codex availability](https://learn.chatgpt.com/docs/pricing#feature-availability).
 
@@ -50,6 +52,6 @@ Run the no-AI tests with:
 python -m unittest discover -s factory/runner -p 'test_*.py' -v
 ```
 
-The coding role is defined in `agents/coder.md`. The [manual security review](SECURITY-REVIEW.md) has its own prompt, sample, and report. It runs separately from the coding worker. Dependency and product roles, a dashboard, and vector and graph retrieval are later capabilities.
+Role instructions are kept in [the coding prompt](agents/coder.md) and [the security prompt](agents/security.md). The coding runner loads its prompt when it prepares a job. For security, prepare a new packet after editing the prompt as described in the [manual review guide](SECURITY-REVIEW.md). Dependency and product roles, a dashboard, and vector and graph retrieval are later capabilities.
 
 This first worker uses Codex CLI's local workspace sandbox and a role prompt. The CLI may still inherit access to local user files or credentials outside the worktree, depending on host sandbox support and CLI configuration. It is suitable for a supervised trial with synthetic tasks, not unattended work with real customer data. A stronger isolation boundary is required before that expansion.
