@@ -1,0 +1,14 @@
+diff --git a/examples/inquiry_export.py b/examples/inquiry_export.py
+new file mode 100644
+--- /dev/null
++++ b/examples/inquiry_export.py
+@@ -0,0 +1,9 @@
++# Fictional example. This route is not registered in the factory.
++@app.get("/owner/inquiries/export")
++def export_inquiries():
++    user = require_signed_in_user()
++    records = inquiries.list_all()
++    return {
++        "requested_by": user.id,
++        "records": records,
++    }

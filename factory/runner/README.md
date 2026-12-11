@@ -40,6 +40,6 @@ Run the no-AI tests with:
 python -m unittest discover -s factory/runner -p 'test_*.py' -v
 ```
 
-The coding role is defined in `agents/coder.md`. Separate security, dependency, and product agent roles are planned; they are not running in this version. Adding them requires explicit tool boundaries, review outputs, and a visible owner dashboard. Vector and graph retrieval are also later product capabilities, not part of this coding worker.
+The coding role is defined in `agents/coder.md`. The [manual security review](SECURITY-REVIEW.md) has its own prompt, sample, and report. It runs separately from the coding worker. Dependency and product roles, a dashboard, and vector and graph retrieval are later capabilities.
 
 This first worker uses Codex CLI's local workspace sandbox and a role prompt. The CLI may still inherit access to local user files or credentials outside the worktree, depending on host sandbox support and CLI configuration. It is suitable for a supervised trial with synthetic tasks, not unattended work with real customer data. A stronger isolation boundary is required before that expansion.
