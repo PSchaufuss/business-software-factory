@@ -12,11 +12,11 @@ Run these commands from the repository root in PowerShell. Use Python 3.13 or th
    python factory/runner/security_review.py prepare exam-first --demo
    ```
 
-2. Open `.local/security-reviews/exam-first/prompt.txt`. Copy the whole file into a fresh ChatGPT chat and submit it yourself. Use the same model for both runs if you want to compare the outputs. The preparation command works offline.
+2. Open `.local/security-reviews/exam-first/prompt.txt`. Start a fresh ChatGPT Work session, select **GPT-6.2 Astra**, and submit the whole file yourself. The preparation command works offline. If you select a different model, record the model you actually used. Use the same model in both runs to compare the effect of your feedback.
 3. Inspect the response. Save the JSON object as `.local/security-reviews/exam-first/response.json` in UTF-8. Include only the object and remove code fences if present. Then render it.
 
    ```powershell
-   python factory/runner/security_review.py record exam-first .local/security-reviews/exam-first/response.json
+   python factory/runner/security_review.py record exam-first .local/security-reviews/exam-first/response.json --model gpt-6.2-astra
    ```
 
 4. Open `.local/security-reviews/exam-first/report.md` in your editor's Markdown preview. Check whether it distinguishes signing in from having the owner role and whether it suggests enforcing the owner permission before reading the records. Check its evidence against the diff. The sample is synthetic and exists only as a diff.

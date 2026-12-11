@@ -177,6 +177,7 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(thread_id, "thread-17")
         self.assertTrue(calls[0][1]["codex_env"])
         self.assertIn("--output-schema", calls[0][0])
+        self.assertEqual(calls[0][0][calls[0][0].index("--model") + 1], "gpt-6.2-sol")
 
     def test_sqlite_job_history_survives_reopen(self):
         self.store.put(17, "question", 1, "issue-17", "Which page?", "thread-17")

@@ -22,6 +22,16 @@ python factory/runner/runner.py recover
 
 `once` handles at most one eligible Issue. `serve` polls until stopped and holds a local single-worker lock. Keep it running in a local terminal for the first live trial; automatic startup is a separate setup step. `status` shows current jobs and the 50 newest local events. SQLite and worktrees are under ignored `.local/runner/` and `.runner-worktrees/`. Do not delete these directories while a job is active.
 
+## Model choices
+
+| Role | Model | Where to configure it |
+| --- | --- | --- |
+| Idea refinement and owner feedback | GPT-6 Luna | The existing n8n Responses API request uses `gpt-6-luna` for both workflows. It is an economical choice for a bounded task with structured output. |
+| Coding | GPT-6.2 Sol | The runner passes `gpt-6.2-sol` to Codex CLI by default. It balances coding and testing ability against subscription usage. Use `--model gpt-6.2-astra` when you deliberately want to run a difficult task with a stronger model. |
+| Manual security review | GPT-6.2 Astra | Select Astra in a fresh ChatGPT Work session for the review. The extra reasoning is useful when checking evidence and explaining uncertainty across trust boundaries. Record the model you actually selected alongside the report. |
+
+The local n8n workflow uses the API credential configured in n8n. Coding jobs use the signed-in Codex CLI. The manual review uses the ChatGPT Work session you select. Keep the model and diff fixed when comparing the effect of owner feedback. See [model selection](https://developers.openai.com/api/docs/guides/model-selection) and [ChatGPT Work and Codex availability](https://learn.chatgpt.com/docs/pricing#feature-availability).
+
 Each Codex call has a 30-minute upper bound; setup, checks, and GitHub handoff add time. An interrupted `running` record blocks further jobs. Inspect the terminal and GitHub state before invoking `recover`; recovery marks the Issue `Stuck` and does not repeat the coding call. Only the owner decides whether to retry by setting `Approved` for n8n dispatch. The runner never assumes an AI response grants approval.
 
 ## Handoff and inspection
