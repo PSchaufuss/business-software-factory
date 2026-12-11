@@ -69,14 +69,19 @@ test('bounds evidence, safely serializes tool data and requires observed tool us
   assert.equal(context.reviewContext.changes[0].patch.length, 8000);
   assert.match(context.reviewContext.limitations.join(' '), /truncated/);
   const tool = workflow.nodes.find(node => node.name === 'read_review_context');
-  const getContext = new Function('$', tool.parameters.jsCode);
-  const observation = getContext(label => {
+  assert.equal(tool.type, '@n8n/n8n-nodes-langchain.toolWorkflow');
+  assert.equal(tool.parameters.source, 'parameter');
+  const expression = tool.parameters.workflowJson.slice(3, -2);
+  const getWorkflow = new Function('$', 'return (' + expression + ')');
+  const embedded = JSON.parse(getWorkflow(label => {
     assert.equal(label, 'Prepare Review Context');
     return item(context);
-  });
-  assert.equal(typeof observation, 'string');
-  assert.deepEqual(JSON.parse(observation), context.reviewContext);
-  assert.throws(() => getContext(() => item({})), /context is missing/);
+  }));
+  assert.deepEqual(embedded.nodes.map(node => node.type),
+    ['n8n-nodes-base.executeWorkflowTrigger', 'n8n-nodes-base.set']);
+  const returnedContext = JSON.parse(embedded.nodes[1].parameters.jsonOutput);
+  assert.deepEqual(returnedContext, context.reviewContext);
+  const observation = JSON.stringify([returnedContext]);
   const previous = {'Prepare Review Context': context};
   const toolStep = observation => ({action: {tool: 'read_review_context'}, observation});
   assert.throws(() => run(code.report, {output: 'Unsubstantiated review'}, previous), /tool result/);

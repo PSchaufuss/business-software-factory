@@ -220,7 +220,7 @@
       "typeVersion": 2,
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "\nconst context = $('Prepare Review Context').first().json;\nconst {output, intermediateSteps} = $input.first().json;\nconst expected = JSON.stringify(context.reviewContext);\nconst receivedContext = Array.isArray(intermediateSteps) && intermediateSteps.some(step => {\n  if (step.action?.tool !== 'read_review_context' || typeof step.observation !== 'string')\n    return false;\n  try {\n    return JSON.stringify(JSON.parse(step.observation)) === expected;\n  } catch {\n    return false;\n  }\n});\nif (!receivedContext)\n  throw new Error('No successful review context tool result was recorded. Inspect read_review_context.');\nif (typeof output !== 'string' || !output.trim())\n  throw new Error('The review agent returned no report.');\nreturn [{json: {\n  issueNumber: context.issueNumber, pullRequestNumber: context.prNumber,\n  headSha: context.headSha, limitations: context.reviewContext.limitations, review: output,\n}}];"
+        "jsCode": "\nconst context = $('Prepare Review Context').first().json;\nconst {output, intermediateSteps} = $input.first().json;\nconst expected = JSON.stringify(context.reviewContext);\nconst receivedContext = Array.isArray(intermediateSteps) && intermediateSteps.some(step => {\n  if (step.action?.tool !== 'read_review_context' || typeof step.observation !== 'string')\n    return false;\n  try {\n    const data = JSON.parse(step.observation);\n    return Array.isArray(data) && data.length === 1 && JSON.stringify(data[0]) === expected;\n  } catch {\n    return false;\n  }\n});\nif (!receivedContext)\n  throw new Error('No successful review context tool result was recorded. Inspect read_review_context.');\nif (typeof output !== 'string' || !output.trim())\n  throw new Error('The review agent returned no report.');\nreturn [{json: {\n  issueNumber: context.issueNumber, pullRequestNumber: context.prNumber,\n  headSha: context.headSha, limitations: context.reviewContext.limitations, review: output,\n}}];"
       },
       "position": [
         2560,
@@ -254,12 +254,12 @@
     {
       "id": "ecb80429-2f93-5025-a7ed-195634b3d61e",
       "name": "read_review_context",
-      "type": "@n8n/n8n-nodes-langchain.toolCode",
-      "typeVersion": 1.3,
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
       "parameters": {
         "description": "Read the validated, fixed context for this run, including Issue, PR, changed files and limitations. Input may be an empty string.",
-        "language": "javaScript",
-        "jsCode": "\nconst context = $('Prepare Review Context').first().json.reviewContext;\nif (!context) throw new Error('Review context is missing. Run the workflow from Manual test.');\nreturn JSON.stringify(context);"
+        "source": "parameter",
+        "workflowJson": "={{ JSON.stringify({ ...{\"name\":\"Return PR Review Context\",\"nodes\":[{\"id\":\"f1905290-9e0a-5e04-ad19-f1a99636a059\",\"name\":\"Receive Context Request\",\"type\":\"n8n-nodes-base.executeWorkflowTrigger\",\"typeVersion\":1.1,\"parameters\":{\"inputSource\":\"passthrough\"},\"position\":[0,0]}],\"connections\":{\"Receive Context Request\":{\"main\":[[{\"node\":\"Return Context\",\"type\":\"main\",\"index\":0}]]}},\"settings\":{\"executionOrder\":\"v1\"}}, nodes: [{\"id\":\"f1905290-9e0a-5e04-ad19-f1a99636a059\",\"name\":\"Receive Context Request\",\"type\":\"n8n-nodes-base.executeWorkflowTrigger\",\"typeVersion\":1.1,\"parameters\":{\"inputSource\":\"passthrough\"},\"position\":[0,0]}, { ...{\"id\":\"bd586ce9-1c12-510e-a74e-91c76cc8e59a\",\"name\":\"Return Context\",\"type\":\"n8n-nodes-base.set\",\"typeVersion\":3.4,\"parameters\":{\"mode\":\"raw\",\"jsonOutput\":\"\",\"options\":{}},\"position\":[220,0]}, parameters: { mode: \"raw\", jsonOutput: JSON.stringify($(\"Prepare Review Context\").first().json.reviewContext), options: {} } }] }) }}"
       },
       "position": [
         2390,
