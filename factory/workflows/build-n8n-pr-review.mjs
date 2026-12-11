@@ -6,6 +6,18 @@ export const repository = 'PSchaufuss/business-software-factory';
 const api = 'https://api.github.com/repos/' + repository;
 const prompt = readFileSync(new URL('./pr-review-prompt.md', import.meta.url), 'utf8').trim();
 
+const contextTrigger = node('Receive Context Request', 'n8n-nodes-base.executeWorkflowTrigger',
+  1.1, {inputSource: 'passthrough'}, 0);
+const returnContext = node('Return Context', 'n8n-nodes-base.set', 3.4, {
+  mode: 'raw', options: {},
+}, 220);
+const embeddedContext = {
+  name: 'Return PR Review Context',
+  nodes: [contextTrigger, returnContext],
+  connections: { [contextTrigger.name]: {main: [[{node: returnContext.name, type: 'main', index: 0}]]} },
+  settings: {executionOrder: 'v1'},
+};
+
 export const code = {
   validateSelection: String.raw`
 const {prNumber, confirmSynthetic} = $input.first().json;
@@ -71,7 +83,11 @@ const reviewContext = {
   changes,
   limitations,
 };
-return [{json: {issueNumber, prNumber, headSha: pr.head.sha, reviewContext}}];`,
+// Build plain JSON here. The tool parameter only reads the resulting string.
+const embedded = ${JSON.stringify(embeddedContext)};
+embedded.nodes[1].parameters.jsonOutput = JSON.stringify(reviewContext);
+return [{json: {issueNumber, prNumber, headSha: pr.head.sha, reviewContext,
+  toolWorkflowJson: JSON.stringify(embedded)}}];`,
   report: String.raw`
 const context = $('Prepare Review Context').first().json;
 const {output, intermediateSteps} = $input.first().json;
@@ -136,27 +152,12 @@ const main = [
 const model = node('OpenAI Review Model', lang + 'lmChatOpenAi', 1.3, {
   model: {__rl: true, value: 'gpt-6.1-terra', mode: 'list'},
   responsesApiEnabled: true,
-  options: {reasoningEffort: 'low', maxTokens: 3000, maxRetries: 0, timeout: 90000},
+  options: {maxTokens: 3000, maxRetries: 0, timeout: 90000},
 }, 2200, 240);
-const contextTrigger = node('Receive Context Request', 'n8n-nodes-base.executeWorkflowTrigger',
-  1.1, {inputSource: 'passthrough'}, 0);
-const embeddedContext = {
-  name: 'Return PR Review Context',
-  nodes: [contextTrigger],
-  connections: { [contextTrigger.name]: {main: [[{node: 'Return Context', type: 'main', index: 0}]]} },
-  settings: {executionOrder: 'v1'},
-};
-const returnContext = node('Return Context', 'n8n-nodes-base.set', 3.4, {
-  mode: 'raw', jsonOutput: '', options: {},
-}, 220);
-// The parent expression provides plain JSON to the embedded Set node.
-// The tool receives no model-selected fields, paths, or URLs.
 const tool = node('read_review_context', lang + 'toolWorkflow', 2.2, {
   description: 'Read the validated, fixed context for this run, including Issue, PR, changed files and limitations. Input may be an empty string.',
   source: 'parameter',
-  workflowJson: '={{ JSON.stringify({ ...' + JSON.stringify(embeddedContext) +
-    ', nodes: [' + JSON.stringify(contextTrigger) + ', { ...' + JSON.stringify(returnContext) +
-    ', parameters: { mode: "raw", jsonOutput: JSON.stringify($("Prepare Review Context").first().json.reviewContext), options: {} } }] }) }}',
+  workflowJson: "={{ $('Prepare Review Context').first().json.toolWorkflowJson }}",
 }, 2390, 240);
 
 const connections = Object.fromEntries(main.slice(0, -1).map((current, index) =>

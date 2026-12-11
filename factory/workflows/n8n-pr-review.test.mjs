@@ -64,19 +64,15 @@ test('includes task, context and patch while rejecting changed or incomplete sna
 
 test('bounds evidence, safely serializes tool data and requires observed tool use for the final report', () => {
   const nodes = contextNodes();
-  nodes['Read PR Files'].body[0].patch = '"\n' + 'x'.repeat(9000);
+  nodes['Read PR Files'].body[0].patch = '"\n{{ unrelated source text }}\n' + 'x'.repeat(9000);
   const context = run(code.prepareContext, {body: pr}, nodes);
   assert.equal(context.reviewContext.changes[0].patch.length, 8000);
   assert.match(context.reviewContext.limitations.join(' '), /truncated/);
   const tool = workflow.nodes.find(node => node.name === 'read_review_context');
   assert.equal(tool.type, '@n8n/n8n-nodes-langchain.toolWorkflow');
   assert.equal(tool.parameters.source, 'parameter');
-  const expression = tool.parameters.workflowJson.slice(3, -2);
-  const getWorkflow = new Function('$', 'return (' + expression + ')');
-  const embedded = JSON.parse(getWorkflow(label => {
-    assert.equal(label, 'Prepare Review Context');
-    return item(context);
-  }));
+  assert.equal(tool.parameters.workflowJson, "={{ $('Prepare Review Context').first().json.toolWorkflowJson }}");
+  const embedded = JSON.parse(context.toolWorkflowJson);
   assert.deepEqual(embedded.nodes.map(node => node.type),
     ['n8n-nodes-base.executeWorkflowTrigger', 'n8n-nodes-base.set']);
   const returnedContext = JSON.parse(embedded.nodes[1].parameters.jsonOutput);
