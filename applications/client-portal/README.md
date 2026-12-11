@@ -1,6 +1,6 @@
 # BSF client portal
 
-This Laravel 13 application is the product case for the Business Software Factory exam. Its inquiry flow has three pages: fixed choices, up to five rule-selected clarification questions, and contact details with an answer review. The owner-only view shows the original answers. The questions are not AI-generated yet; estimates, offers, and actual hosting/payment services are also not implemented.
+This Laravel 13 client portal receives business inquiries. Its inquiry flow has three pages: fixed choices, up to five rule-selected clarification questions, and contact details with an answer review. The owner-only view shows the original answers. The questions are not AI-generated yet; estimates, offers, and actual hosting/payment services are also not implemented.
 
 From the repository root, follow `docs/setup/local-setup.md` to start the local PostgreSQL and PHP containers, run migrations, and test the app. The root `AGENTS.md` and `docs/architecture/factory.md` define project boundaries.
 

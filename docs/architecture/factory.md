@@ -17,13 +17,13 @@ flowchart LR
 
 | Component | Authoritative for | Not authoritative for |
 | --- | --- | --- |
-| GitHub | Exam tasks, labels, comments, branches, PRs | Product customer records |
+| GitHub | Factory tasks, labels, comments, branches, PRs | Product customer records |
 | n8n | Workflow coordination and AI refinement execution | Approval, product business rules, durable runner jobs |
 | Runner | Job lifecycle, concurrency, timeouts, execution results | Human approval, product data |
 | Laravel | Product rules and application API/UI | Factory issue state |
 | PostgreSQL | Laravel product records | GitHub task state |
 
-No Neo4j or customer-facing AI is required for the initial exam loop. If added later, Neo4j is derived memory rather than an approval source.
+If Neo4j is added, it serves as derived memory rather than an approval source.
 
 ## State rules
 
