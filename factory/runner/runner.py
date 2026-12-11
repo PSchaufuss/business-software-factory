@@ -25,6 +25,7 @@ MAX_ISSUE_CHARS = 12_000
 MAX_COMMENTS = 100
 MAX_JOB_SECONDS = 30 * 60
 ROLE = "coding"
+DEFAULT_CODING_MODEL = "gpt-6.2-sol"
 
 
 class RunnerError(Exception):
@@ -40,7 +41,7 @@ class Config:
     root: Path
     repository: str
     state_dir: Path
-    model: str | None = None
+    model: str = DEFAULT_CODING_MODEL
     timeout: int = MAX_JOB_SECONDS
 
     def __post_init__(self) -> None:
@@ -289,9 +290,7 @@ class Runner:
     def codex(self, worktree: Path, prompt: str, thread_id: str | None) -> tuple[dict[str, str], str | None]:
         args = ["codex", "exec", "--json", "--ignore-user-config",
                 "--sandbox", "workspace-write",
-                "-C", str(worktree)]
-        if self.config.model:
-            args.extend(["--model", self.config.model])
+                "-C", str(worktree), "--model", self.config.model]
         if thread_id:
             args.extend(["resume", thread_id, "-"])
         else:
@@ -448,7 +447,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("action", choices=["once", "serve", "status", "recover"])
     parser.add_argument("--repo", default="PSchaufuss/business-software-factory")
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[2])
-    parser.add_argument("--model")
+    parser.add_argument("--model", default=DEFAULT_CODING_MODEL,
+                        help="Codex model for coding jobs (default: %(default)s)")
     parser.add_argument("--interval", type=int, default=30)
     parser.add_argument("--timeout", type=int, default=MAX_JOB_SECONDS)
     args = parser.parse_args(argv)

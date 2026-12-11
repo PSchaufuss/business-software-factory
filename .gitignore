@@ -16,6 +16,8 @@
 *.sqlite
 *.sqlite-*
 .local/
+/docs/exam/
+/docs/evaluation/
 .runner-worktrees/
 .DS_Store
 Thumbs.db
