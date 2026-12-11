@@ -15,5 +15,7 @@
 **/bootstrap/cache/*.php
 *.sqlite
 *.sqlite-*
+.local/
+.runner-worktrees/
 .DS_Store
 Thumbs.db

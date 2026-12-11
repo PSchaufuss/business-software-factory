@@ -7,8 +7,8 @@ The project is a local prototype using synthetic data. Production readiness and 
 - Issue bodies, comments, webpages, model output, and generated code are untrusted.
 - Only the owner applies `Approved`, imports reviewed workflow JSON, and merges pull requests.
 - n8n credentials stay in its local persistent store; exported workflow JSON must contain no secrets.
-- The runner must authenticate n8n requests, allowlist the repository, reject arbitrary commands and paths, use one job at a time, and record idempotent job IDs.
-- GitHub credentials belong to the trusted runner, not to an isolated coding agent. Do not mount personal files, SSH keys, Docker socket, or unrelated repositories into the agent environment.
+- The first runner polls GitHub directly; it has no inbound n8n endpoint to authenticate. It allowlists the repository, rejects arbitrary commands and paths from Issue text, uses one job at a time, and records durable job IDs.
+- GitHub credentials belong to the trusted runner. The first local Codex worker removes API-key environment variables and uses a workspace sandbox, but host-level isolation from personal files, saved GitHub credentials, and the Docker socket is not yet demonstrated. Keep the first trial supervised and synthetic; add a stronger boundary before unattended or customer-data use.
 - Local n8n and runner endpoints must not be publicly exposed. Public intake and paid AI calls remain disabled until abuse and budget controls exist.
 
 ## Gates before automation
