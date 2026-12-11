@@ -69,14 +69,24 @@ test('bounds evidence, safely serializes tool data and requires observed tool us
   assert.equal(context.reviewContext.changes[0].patch.length, 8000);
   assert.match(context.reviewContext.limitations.join(' '), /truncated/);
   const tool = workflow.nodes.find(node => node.name === 'read_review_context');
-  const source = new Function('$', 'return (' + tool.parameters.jsCode.slice(3, -2) + ')')(
-    () => item(context),
-  );
-  assert.deepEqual(JSON.parse(new Function(source)()), context.reviewContext);
+  const getContext = new Function('$', tool.parameters.jsCode);
+  const observation = getContext(label => {
+    assert.equal(label, 'Prepare Review Context');
+    return item(context);
+  });
+  assert.equal(typeof observation, 'string');
+  assert.deepEqual(JSON.parse(observation), context.reviewContext);
+  assert.throws(() => getContext(() => item({})), /context is missing/);
   const previous = {'Prepare Review Context': context};
+  const toolStep = observation => ({action: {tool: 'read_review_context'}, observation});
   assert.throws(() => run(code.report, {output: 'Unsubstantiated review'}, previous), /tool result/);
+  const errorStep = toolStep('There was an error: "Could not read review context"');
+  assert.throws(() => run(code.report, {output: 'Summary', intermediateSteps: [errorStep]},
+    previous), /tool result/);
+  assert.throws(() => run(code.report, {output: 'Summary', intermediateSteps: [toolStep('{}')]},
+    previous), /tool result/);
   const result = run(code.report, {output: 'Summary', intermediateSteps: [
-    {action: {tool: 'read_review_context'}, observation: '{}'},
+    errorStep, toolStep(observation),
   ]}, previous);
   assert.equal(result.pullRequestNumber, 16);
   assert.equal(result.headSha, pr.head.sha);

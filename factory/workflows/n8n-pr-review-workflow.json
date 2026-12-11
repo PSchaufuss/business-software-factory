@@ -220,7 +220,7 @@
       "typeVersion": 2,
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "\nconst context = $('Prepare Review Context').first().json;\nconst {output, intermediateSteps} = $input.first().json;\nif (!Array.isArray(intermediateSteps) ||\n    !intermediateSteps.some(step => step.action?.tool === 'read_review_context' && step.observation))\n  throw new Error('No review context tool result was recorded. Inspect the AI Agent execution.');\nif (typeof output !== 'string' || !output.trim())\n  throw new Error('The review agent returned no report.');\nreturn [{json: {\n  issueNumber: context.issueNumber, pullRequestNumber: context.prNumber,\n  headSha: context.headSha, limitations: context.reviewContext.limitations, review: output,\n}}];"
+        "jsCode": "\nconst context = $('Prepare Review Context').first().json;\nconst {output, intermediateSteps} = $input.first().json;\nconst expected = JSON.stringify(context.reviewContext);\nconst receivedContext = Array.isArray(intermediateSteps) && intermediateSteps.some(step => {\n  if (step.action?.tool !== 'read_review_context' || typeof step.observation !== 'string')\n    return false;\n  try {\n    return JSON.stringify(JSON.parse(step.observation)) === expected;\n  } catch {\n    return false;\n  }\n});\nif (!receivedContext)\n  throw new Error('No successful review context tool result was recorded. Inspect read_review_context.');\nif (typeof output !== 'string' || !output.trim())\n  throw new Error('The review agent returned no report.');\nreturn [{json: {\n  issueNumber: context.issueNumber, pullRequestNumber: context.prNumber,\n  headSha: context.headSha, limitations: context.reviewContext.limitations, review: output,\n}}];"
       },
       "position": [
         2560,
@@ -259,7 +259,7 @@
       "parameters": {
         "description": "Read the validated, fixed context for this run, including Issue, PR, changed files and limitations. Input may be an empty string.",
         "language": "javaScript",
-        "jsCode": "={{ 'return ' + JSON.stringify(JSON.stringify($('Prepare Review Context').first().json.reviewContext)) + ';' }}"
+        "jsCode": "\nconst context = $('Prepare Review Context').first().json.reviewContext;\nif (!context) throw new Error('Review context is missing. Run the workflow from Manual test.');\nreturn JSON.stringify(context);"
       },
       "position": [
         2390,

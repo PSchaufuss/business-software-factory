@@ -72,12 +72,25 @@ const reviewContext = {
   limitations,
 };
 return [{json: {issueNumber, prNumber, headSha: pr.head.sha, reviewContext}}];`,
+  readContext: String.raw`
+const context = $('Prepare Review Context').first().json.reviewContext;
+if (!context) throw new Error('Review context is missing. Run the workflow from Manual test.');
+return JSON.stringify(context);`,
   report: String.raw`
 const context = $('Prepare Review Context').first().json;
 const {output, intermediateSteps} = $input.first().json;
-if (!Array.isArray(intermediateSteps) ||
-    !intermediateSteps.some(step => step.action?.tool === 'read_review_context' && step.observation))
-  throw new Error('No review context tool result was recorded. Inspect the AI Agent execution.');
+const expected = JSON.stringify(context.reviewContext);
+const receivedContext = Array.isArray(intermediateSteps) && intermediateSteps.some(step => {
+  if (step.action?.tool !== 'read_review_context' || typeof step.observation !== 'string')
+    return false;
+  try {
+    return JSON.stringify(JSON.parse(step.observation)) === expected;
+  } catch {
+    return false;
+  }
+});
+if (!receivedContext)
+  throw new Error('No successful review context tool result was recorded. Inspect read_review_context.');
 if (typeof output !== 'string' || !output.trim())
   throw new Error('The review agent returned no report.');
 return [{json: {
@@ -131,8 +144,7 @@ const model = node('OpenAI Review Model', lang + 'lmChatOpenAi', 1.3, {
 const tool = node('read_review_context', lang + 'toolCode', 1.3, {
   description: 'Read the validated, fixed context for this run, including Issue, PR, changed files and limitations. Input may be an empty string.',
   language: 'javaScript',
-  // Serialize data as a string literal. It never becomes executable JavaScript.
-  jsCode: "={{ 'return ' + JSON.stringify(JSON.stringify($('Prepare Review Context').first().json.reviewContext)) + ';' }}",
+  jsCode: code.readContext,
 }, 2390, 240);
 
 const connections = Object.fromEntries(main.slice(0, -1).map((current, index) =>
