@@ -1,0 +1,194 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from subprocess import TimeoutExpired
+
+from runner import Config, JobStore, Runner, RunnerError
+
+
+def issue(number=17, state="open", label="Building"):
+    return {
+        "number": number, "state": state, "title": "Synthetic documentation task",
+        "body": "Document a fictional bakery example.",
+        "created_at": "2026-12-08T00:00:00Z", "labels": [{"name": label}],
+    }
+
+
+class FakeRunner(Runner):
+    def __init__(self, config, store):
+        super().__init__(config, store)
+        self.record = issue()
+        self.messages = []
+        self.agent_result = {"status": "done", "summary": "Added the example.", "question": ""}
+        self.raise_agent = None
+        self.publish_count = 0
+        self.existing = None
+
+    def list_building(self):
+        return [self.record] if self.record["labels"][0]["name"] == "Building" else []
+
+    def issue(self, number):
+        return self.record
+
+    def comments(self, number):
+        return self.messages
+
+    def comment_once(self, number, marker, body):
+        if not any(marker in message["body"] for message in self.messages):
+            self.messages.append({"body": marker + "\n" + body, "user": {"login": "owner"}})
+
+    def change_state(self, number, target):
+        self.state(self.record)
+        self.record["labels"] = [{"name": target}]
+
+    def authenticate_codex(self):
+        pass
+
+    def owner_approved(self, number):
+        pass
+
+    def worktree(self, number):
+        return self.config.root
+
+    def codex(self, worktree, prompt, thread_id):
+        if self.raise_agent:
+            raise self.raise_agent
+        return self.agent_result, "test-thread"
+
+    def existing_pr(self, number):
+        return self.existing
+
+    def verify_and_publish(self, number, worktree, result):
+        self.publish_count += 1
+        return 18, "git diff --cached --check: passed"
+
+
+class RunnerTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        (self.root / "AGENTS.md").write_text("# Synthetic repository\n", encoding="utf-8")
+        agent = self.root / "factory/runner/agents/coder.md"
+        agent.parent.mkdir(parents=True)
+        agent.write_text("# Synthetic coding agent\n", encoding="utf-8")
+        self.config = Config(self.root, "owner/repo", self.root / ".local/runner", timeout=60)
+        self.store = JobStore(self.config.state_dir / "jobs.sqlite")
+        self.runner = FakeRunner(self.config, self.store)
+
+    def tearDown(self):
+        self.store.close()
+        self.tmp.cleanup()
+
+    def test_done_is_durable_and_not_repeated(self):
+        result = self.runner.run_once()
+        self.assertEqual(result, {"issue": 17, "status": "done", "pr": 18})
+        self.assertEqual(self.store.get(17)["status"], "done")
+        self.runner.run_once()
+        self.assertEqual(self.runner.publish_count, 1)
+
+    def test_question_frees_building_slot_and_can_resume(self):
+        self.runner.agent_result = {"status": "question", "summary": "Need a choice.",
+                                    "question": "Which fictional bakery page?"}
+        self.assertEqual(self.runner.run_once()["status"], "question")
+        self.assertEqual(self.runner.record["labels"][0]["name"], "Waiting for you")
+        self.assertEqual(len(self.runner.messages), 1)
+        self.assertEqual(self.runner.run_once(), None)
+        self.runner.record["labels"] = [{"name": "Building"}]
+        self.runner.agent_result = {"status": "done", "summary": "Added page.", "question": ""}
+        self.assertEqual(self.runner.run_once()["status"], "done")
+        self.assertEqual(self.store.get(17)["attempt"], 2)
+
+    def test_failure_is_stuck_without_raw_error_comment(self):
+        self.runner.raise_agent = RunnerError("synthetic secret-shaped internal detail")
+        result = self.runner.run_once()
+        self.assertEqual(result["status"], "stuck")
+        self.assertEqual(self.runner.record["labels"][0]["name"], "Stuck")
+        self.assertNotIn("secret-shaped", self.runner.messages[0]["body"])
+
+    def test_timeout_marks_stuck(self):
+        self.runner.raise_agent = TimeoutExpired(["codex", "exec"], 60)
+        self.assertEqual(self.runner.run_once()["status"], "stuck")
+        self.assertEqual(self.store.get(17)["status"], "stuck")
+        self.assertEqual(self.runner.record["labels"][0]["name"], "Stuck")
+
+    def test_changed_state_during_agent_run_prevents_publication(self):
+        def codex(worktree, prompt, thread_id):
+            self.runner.record["labels"] = [{"name": "Approved"}]
+            return self.runner.agent_result, "test-thread"
+        self.runner.codex = codex
+        self.assertEqual(self.runner.run_once()["status"], "stuck")
+        self.assertEqual(self.runner.publish_count, 0)
+
+    def test_interrupted_job_requires_recovery(self):
+        self.store.put(17, "running", 1, "issue-17")
+        with self.assertRaisesRegex(RunnerError, "explicit recovery"):
+            self.runner.run_once()
+
+    def test_existing_pr_prevents_duplicate_agent_run(self):
+        self.runner.existing = 18
+        self.assertEqual(self.runner.run_once(), {"issue": 17, "status": "done", "pr": 18})
+        self.assertEqual(self.runner.publish_count, 0)
+
+    def test_conflicting_building_issues_fail_closed(self):
+        with self.assertRaisesRegex(RunnerError, "More than one"):
+            Runner.choose([issue(17), issue(18)])
+        self.assertIsNone(Runner.choose([issue(label="Approved")]))
+
+    def test_rejects_state_outside_repository_and_long_timeout(self):
+        with self.assertRaises(RunnerError):
+            Config(self.root, "owner/repo", self.root.parent, timeout=60)
+        with self.assertRaises(RunnerError):
+            Config(self.root, "owner/repo", self.root / "state", timeout=1801)
+
+    def test_owner_approval_event_is_required(self):
+        events = [{"event": "labeled", "label": {"name": "Approved"},
+                   "actor": {"login": "owner"}}]
+        self.runner.api = lambda path, method="GET", payload=None: events
+        Runner.owner_approved(self.runner, 17)
+        events[0]["actor"]["login"] = "someone-else"
+        with self.assertRaisesRegex(RunnerError, "owner-authored"):
+            Runner.owner_approved(self.runner, 17)
+
+    def test_matching_pr_requires_description_and_non_draft(self):
+        pr = {"number": 18, "head": {"ref": "issue-17", "repo": {"full_name": "owner/repo"}},
+              "base": {"ref": "main", "repo": {"full_name": "owner/repo"}},
+              "draft": True, "body": "Summary"}
+        self.runner.api = lambda path, method="GET", payload=None: [pr]
+        with self.assertRaisesRegex(RunnerError, "non-draft"):
+            Runner.existing_pr(self.runner, 17)
+        pr["draft"] = False
+        self.assertEqual(Runner.existing_pr(self.runner, 17), 18)
+        pr["body"] = ""
+        with self.assertRaisesRegex(RunnerError, "description"):
+            Runner.existing_pr(self.runner, 17)
+
+    def test_codex_contract_and_subscription_environment_flag(self):
+        calls = []
+        def fake_command(args, **kwargs):
+            calls.append((args, kwargs))
+            return (json.dumps({"type": "thread.started", "thread_id": "thread-17"}) + "\n" +
+                    json.dumps({"type": "item.completed", "item": {
+                        "type": "agent_message", "text": json.dumps({
+                            "status": "question", "summary": "", "question": "Which page?"})}}))
+        self.runner.command = fake_command
+        result, thread_id = Runner.codex(self.runner, self.root, "synthetic", None)
+        self.assertEqual(result["status"], "question")
+        self.assertEqual(thread_id, "thread-17")
+        self.assertTrue(calls[0][1]["codex_env"])
+        self.assertIn("--output-schema", calls[0][0])
+
+    def test_sqlite_job_history_survives_reopen(self):
+        self.store.put(17, "question", 1, "issue-17", "Which page?", "thread-17")
+        path = self.config.state_dir / "jobs.sqlite"
+        second = JobStore(path)
+        try:
+            self.assertEqual(second.get(17)["thread_id"], "thread-17")
+            self.assertEqual(second.get(17)["status"], "question")
+            self.assertEqual(second.events()[0]["kind"], "question")
+        finally:
+            second.close()
+
+
+if __name__ == "__main__":
+    unittest.main()

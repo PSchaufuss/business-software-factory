@@ -22,6 +22,10 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: '24'
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - run: python -m unittest discover -s factory/runner -p 'test_*.py' -v
       - run: node factory/workflows/build-n8n-idea-refinement.mjs
       - run: git diff --exit-code -- factory/workflows/n8n-idea-refinement-workflow.json
       - run: node --test factory/workflows/n8n-idea-refinement.test.mjs

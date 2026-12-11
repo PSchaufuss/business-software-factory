@@ -1,0 +1,45 @@
+# Local coding runner (Basic B)
+
+This is the first local worker for the factory. The published n8n dispatch workflow moves an owner-approved Issue to `Building`. The runner then starts one bounded Codex CLI coding job, records its outcome in local SQLite, and hands the result back through GitHub. It does not import or publish n8n workflows. It does not set `Approved` or merge PRs.
+
+## Prerequisites
+
+- Run from the repository root on a machine with Git, GitHub CLI (`gh`), Codex CLI, Python 3.13, Node.js, and Docker when a Laravel change needs its tests. The runner must be able to invoke these tools from its own environment; use the full Python executable path to start it if `python` is not on `PATH`.
+- Sign in with `gh auth login` to an account that can read Issues and create branches and PRs in `PSchaufuss/business-software-factory`. Check with `gh auth status`.
+- Sign in to Codex CLI with ChatGPT, then check `codex login status`. The runner rejects other login modes and removes `OPENAI_API_KEY` and `CODEX_API_KEY` from the Codex child process. A ChatGPT subscription has its own usage limits; this does not guarantee that every future CLI configuration has the same billing behavior.
+- Use only synthetic Issues while evaluating this worker. Issue #17 describes this first runner; do not make it `Building` merely to test the runner itself.
+
+The runner only reads `Building` Issues with exactly one factory state label and verifies that the repository owner previously applied `Approved`. It fails closed if multiple Issues are `Building`. The Issue title, body, and comments are passed as untrusted task data. A GitHub Issue cannot choose a local path, model, command, or repository.
+
+## Local commands
+
+```powershell
+python factory/runner/runner.py status
+python factory/runner/runner.py once
+python factory/runner/runner.py serve --interval 30
+python factory/runner/runner.py recover
+```
+
+`once` handles at most one eligible Issue. `serve` polls until stopped and holds a local single-worker lock. Keep it running in a local terminal for the first live trial; automatic startup is a separate setup step. `status` shows current jobs and the 50 newest local events. SQLite and worktrees are under ignored `.local/runner/` and `.runner-worktrees/`. Do not delete these directories while a job is active.
+
+Each Codex call has a 30-minute upper bound; setup, checks, and GitHub handoff add time. An interrupted `running` record blocks further jobs. Inspect the terminal and GitHub state before invoking `recover`; recovery marks the Issue `Stuck` and does not repeat the coding call. Only the owner decides whether to retry by setting `Approved` for n8n dispatch. The runner never assumes an AI response grants approval.
+
+## Handoff and inspection
+
+| Outcome | Local record | GitHub result | Owner action |
+| --- | --- | --- | --- |
+| Coding agent asks a question | `question` | Comment, `Waiting for you` | Answer on the Issue; existing workflow returns it to `Approved`. |
+| Coding job fails or times out | `stuck` | Generic comment, `Stuck` when GitHub is reachable | Inspect the local status and logs; decide whether to retry. |
+| Coding job finishes | `done` | Non-draft PR from `issue-N` to `main` | Review PR and checks; existing n8n workflow moves the Issue to `Your QA`. Owner merges or sends feedback. |
+
+The runner checks staged whitespace, scans newly added lines for a few common secret formats, runs workflow tests for `factory/` changes, runs runner unit tests for `factory/runner/` changes, and runs Laravel tests through Docker for `applications/client-portal/` changes. Docker tests install Composer packages in the ignored worktree and use the local root `.env` only for Compose configuration; the PHP tests use in-memory SQLite. These are limited automated checks. The owner still reviews the diff, functionality, security, and test evidence before merging. A GitHub or local command failure stops the job; the local record remains available even if a GitHub comment or label update fails.
+
+Run the no-AI tests with:
+
+```powershell
+python -m unittest discover -s factory/runner -p 'test_*.py' -v
+```
+
+The coding role is defined in `agents/coder.md`. Separate security, dependency, and product agent roles are planned; they are not running in this version. Adding them requires explicit tool boundaries, review outputs, and a visible owner dashboard. Vector and graph retrieval are also later product capabilities, not part of this coding worker.
+
+This first worker uses Codex CLI's local workspace sandbox and a role prompt. The CLI may still inherit access to local user files or credentials outside the worktree, depending on host sandbox support and CLI configuration. It is suitable for a supervised trial with synthetic tasks, not unattended work with real customer data. A stronger isolation boundary is required before that expansion.
