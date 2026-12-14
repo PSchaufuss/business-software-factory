@@ -12,6 +12,7 @@ def issue(number=17, state="open", label="Building"):
         "number": number, "state": state, "title": "Synthetic documentation task",
         "body": "Document a fictional bakery example.",
         "created_at": "2026-12-08T00:00:00Z", "labels": [{"name": label}],
+        "user": {"login": "owner"},
     }
 
 
@@ -149,6 +150,20 @@ class RunnerTests(unittest.TestCase):
         events[0]["actor"]["login"] = "someone-else"
         with self.assertRaisesRegex(RunnerError, "owner-authored"):
             Runner.owner_approved(self.runner, 17)
+
+    def test_owner_created_issue_is_required_before_coding(self):
+        self.runner.record["user"]["login"] = "someone-else"
+        with self.assertRaisesRegex(RunnerError, "created by the owner"):
+            self.runner.run_once()
+        self.assertIsNone(self.store.get(17))
+        self.assertEqual(self.runner.publish_count, 0)
+        self.runner.record["user"]["login"] = "OWNER"
+        self.assertEqual(self.runner.run_once()["status"], "done")
+
+    def test_missing_issue_author_is_rejected(self):
+        self.runner.record["user"] = None
+        with self.assertRaisesRegex(RunnerError, "created by the owner"):
+            self.runner.run_once()
 
     def test_matching_pr_requires_description_and_non_draft(self):
         pr = {"number": 18, "head": {"ref": "issue-17", "repo": {"full_name": "owner/repo"}},

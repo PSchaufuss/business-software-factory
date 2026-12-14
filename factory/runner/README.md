@@ -9,7 +9,7 @@ This is the first local worker for the factory. The published n8n dispatch workf
 - Sign in to Codex CLI with ChatGPT, then check `codex login status`. The runner rejects other login modes and removes `OPENAI_API_KEY` and `CODEX_API_KEY` from the Codex child process. A ChatGPT subscription has its own usage limits; this does not guarantee that every future CLI configuration has the same billing behavior.
 - Use only synthetic Issues while evaluating this worker. Issue #17 describes this first runner; do not make it `Building` merely to test the runner itself.
 
-The runner only reads `Building` Issues with exactly one factory state label and verifies that the repository owner previously applied `Approved`. It fails closed if multiple Issues are `Building`. The Issue title, body, and comments are passed as untrusted task data. A GitHub Issue cannot choose a local path, model, command, or repository.
+The runner only reads `Building` Issues with exactly one factory state label and verifies that the repository owner created the Issue and previously applied `Approved`. It fails closed if multiple Issues are `Building`. The Issue title, body, and comments are passed as untrusted task data. A GitHub Issue cannot choose a local path, model, command, or repository.
 
 ## Local commands
 
