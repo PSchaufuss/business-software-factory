@@ -32,6 +32,10 @@ class RunnerError(Exception):
     pass
 
 
+class CodexMissing(RunnerError):
+    pass
+
+
 def now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -288,7 +292,10 @@ class Runner:
         return eligible[0] if eligible else None
 
     def authenticate_codex(self) -> None:
-        status = self.command(["codex", "login", "status"], codex_env=True)
+        try:
+            status = self.command(["codex", "login", "status"], codex_env=True)
+        except FileNotFoundError as exc:
+            raise CodexMissing("Codex CLI was not found on the runner's PATH.") from exc
         if "Logged in using ChatGPT" not in status:
             raise RunnerError("Codex CLI must be signed in using ChatGPT.")
 
@@ -430,7 +437,7 @@ class Runner:
         return pr["number"], "; ".join(checks)
 
     def run_once(self, requested_issue: int | None = None, *, resume_attempt: int | None = None,
-                 defer_question: bool = False) -> dict[str, Any] | None:
+                 retry_attempt: int | None = None, defer_question: bool = False) -> dict[str, Any] | None:
         if self.store.running():
             raise RunnerError("An interrupted running job needs explicit recovery.")
         candidate = self.choose(self.list_building())
@@ -448,6 +455,14 @@ class Runner:
         if resume_attempt is not None and (
                 not prior or prior["status"] != "question" or prior["attempt"] != resume_attempt):
             raise RunnerError(f"Issue #{number} has no matching question attempt to resume.")
+        if retry_attempt is not None and (
+                not prior or prior["status"] != "stuck" or prior["attempt"] != retry_attempt):
+            raise RunnerError(f"Issue #{number} has no matching stuck attempt to retry.")
+        if prior and prior["status"] == "stuck":
+            if requested_issue is not None and retry_attempt is None:
+                raise RunnerError(f"Issue #{number} needs an explicit retry of its stuck attempt.")
+            if not approval or datetime.fromisoformat(approval) <= datetime.fromisoformat(prior["updated_at"]):
+                raise RunnerError(f"Issue #{number} needs fresh owner approval after the failure.")
         if prior and prior["status"] == "done":
             return {"issue": number, "status": "done", "pr": prior["pr"]}
         resumed = bool(prior and prior["status"] == "question")
@@ -488,6 +503,8 @@ class Runner:
                            thread_id=thread_id, pr=pr)
             return {"issue": number, "status": "done", "pr": pr}
         except (RunnerError, subprocess.TimeoutExpired, ValueError, OSError) as exc:
+            reason = str(exc) if isinstance(exc, CodexMissing) else type(exc).__name__
+            print(f"Issue #{number} stopped: {reason}", file=sys.stderr, flush=True)
             marker = f"<!-- bsf-runner-stuck issue:{number} attempt:{attempt} -->"
             try:
                 self.comment_once(number, marker,
@@ -529,11 +546,13 @@ def main(argv: list[str] | None = None) -> int:
                 if not 1 <= args.port <= 65535:
                     raise RunnerError("The HTTP port must be between 1 and 65535.")
 
-                def run_requested(issue: int, resume_attempt: int | None = None) -> None:
+                def run_requested(issue: int, resume_attempt: int | None = None, *,
+                                  retry_attempt: int | None = None) -> None:
                     worker_store = JobStore(config.state_dir / "jobs.sqlite")
                     try:
                         Runner(config, worker_store).run_once(
-                            requested_issue=issue, resume_attempt=resume_attempt, defer_question=True)
+                            requested_issue=issue, resume_attempt=resume_attempt,
+                            retry_attempt=retry_attempt, defer_question=True)
                     except RunnerError as exc:
                         print(f"Issue #{issue} was not started: {exc}", file=sys.stderr, flush=True)
                         raise

@@ -31,7 +31,7 @@ test('acknowledgment is scoped to the requested issue and is not completion', ()
   assert.throws(() => verify(409, {error: 'worker_busy'}), /HTTP 409/);
 });
 
-test('only a recorded question yields a resume request for its exact attempt', () => {
+test('resume and retry requests use the exact previous attempt', () => {
   const prepare = (statusCode, body) => new Function('$input', '$', prepareStart)(
     {first: () => ({json: {statusCode, body}})},
     () => ({first: () => ({json: {number: 17}})}),
@@ -39,6 +39,8 @@ test('only a recorded question yields a resume request for its exact attempt', (
   assert.deepEqual(prepare(404, {error: 'not_found'}), [{json: {path: '17'}}]);
   assert.deepEqual(prepare(200, {issue: 17, status: 'question', attempt: 2}),
     [{json: {path: '17/resume/2'}}]);
+  assert.deepEqual(prepare(200, {issue: 17, status: 'stuck', attempt: 2}),
+    [{json: {path: '17/retry/2'}}]);
   assert.deepEqual(prepare(200, {issue: 17, status: 'running'}), []);
   assert.throws(() => prepare(200, {issue: 18, status: 'question', attempt: 2}), /runner state/);
 });

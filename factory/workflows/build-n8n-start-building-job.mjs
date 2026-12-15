@@ -39,10 +39,11 @@ const {statusCode, body} = $input.first().json;
 if (statusCode === 404 && body?.error === 'not_found') return [{json: {path: String(number)}}];
 if (statusCode !== 200 || body?.issue !== number)
   throw new Error('Could not read the runner state for issue #' + number + '.');
-if (['running', 'done', 'stuck'].includes(body.status)) return [];
-if (body.status !== 'question' || !Number.isSafeInteger(body.attempt) || body.attempt < 1)
-  throw new Error('Runner returned an invalid question attempt.');
-return [{json: {path: number + '/resume/' + body.attempt}}];`;
+if (['running', 'done'].includes(body.status)) return [];
+const action = {question: 'resume', stuck: 'retry'}[body.status];
+if (!action || !Number.isSafeInteger(body.attempt) || body.attempt < 1)
+  throw new Error('Runner returned an invalid previous attempt.');
+return [{json: {path: number + '/' + action + '/' + body.attempt}}];`;
 
 function node(id, name, type, typeVersion, parameters, position) {
   return {id: '33129d03-4866-483a-8407-00000000000' + id, name,

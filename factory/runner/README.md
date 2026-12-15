@@ -33,12 +33,15 @@ Set `BSF_RUNNER_HTTP_TOKEN` to a random URL-safe token of 32–128 characters us
 | `POST /jobs/17` with no body | `202` when accepted. The worker checks that #17 is the only eligible Building Issue and verifies the owner checks before running Codex. |
 | `GET /jobs/17` | `200` with running or stored job status, or `404` for an unknown job. Stored results include the attempt, branch and PR number when available. |
 | `POST /jobs/17/resume/1` | Requests a resume of question attempt 1. The worker checks for the posted question, a later owner answer and fresh approval. Repeated requests for an already resumed attempt report the newer job. |
+| `POST /jobs/17/retry/1` | Requests a new session after stuck attempt 1. The worker verifies that the owner applied Approved after the failure. |
 | `GET /results` | `200` with up to 50 latest terminal jobs and a `truncated` indicator. Results include Issue, attempt, branch, status, timestamp, PR number when available, and question text for `question`. |
 | Repeated POST for the same Issue | Reports the running or stored job without scheduling another attempt. |
 | POST while another Issue is running | `409 worker_busy`. |
 | Worker stops before recording a job | `409 job_not_started` for the latest rejected dispatch. Check GitHub eligibility or the runner setup before restarting the HTTP listener. |
 
 In HTTP mode the runner saves questions for the n8n collector to post with a question marker and the `Waiting for you` label. After the question has been posted, the owner replies with a comment beginning `BSF answer:` and then reapplies `Approved`. After dispatch moves it to `Building`, the start workflow requests a resume for the recorded question attempt. The runner validates that both the question and reply came from the owner account and that approval follows the question and is no earlier than the answer. It reuses the saved Codex session and the same branch. The results endpoint can repeat the latest result on later reads. PR and failure writes still happen in the runner. Keep the listener bound to loopback.
+
+On Windows, verify `codex --version` and `codex login status` in the same terminal that will run Python. If the desktop app is installed but the terminal cannot find the command, use the [standalone Codex CLI Windows installer](https://github.com/openai/codex#installing-and-running-codex-cli) and start a fresh terminal. A failed job stays `Stuck` until the owner addresses the cause and replaces `Stuck` with `Approved`. The start workflow then requests a new attempt on the same Issue branch. The original failure remains in local job events.
 
 ## Model choices
 
