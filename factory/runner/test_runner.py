@@ -3,7 +3,8 @@ import tempfile
 import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
-from subprocess import TimeoutExpired
+from subprocess import CompletedProcess, TimeoutExpired
+from unittest.mock import patch
 
 from runner import Config, JobStore, Runner, RunnerError
 
@@ -147,6 +148,12 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(self.runner.run_once()["status"], "stuck")
         self.assertEqual(self.store.get(17)["status"], "stuck")
         self.assertEqual(self.runner.record["labels"][0]["name"], "Stuck")
+
+    def test_codex_login_can_report_chatgpt_on_stderr(self):
+        with patch("runner.subprocess.run", return_value=CompletedProcess(
+                ["codex"], 0, stdout="", stderr="Logged in using ChatGPT\n")):
+            Runner.authenticate_codex(self.runner)
+            self.assertEqual(self.runner.command(["codex", "exec"]), "")
 
     def test_stuck_retry_requires_new_approval_and_starts_a_new_session(self):
         self.store.put(17, "stuck", 1, "issue-17", "Missing CLI", thread_id="interrupted")
