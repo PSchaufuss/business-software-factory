@@ -3,7 +3,7 @@
 @section('title', 'Kontakt · Business Software Factory')
 
 @section('content')
-<div class="page-intro"><span class="eyebrow">Forespørgsel</span><h1>Kontakt og gennemgang</h1><p>Kontrollér jeres svar og fortæl os, hvem vi kan kontakte.</p></div>
+<div class="page-intro"><span class="eyebrow">Forespørgsel</span><h1>Kontakt og gennemgang</h1><p>Gennemgå jeres svar, og udfyld kontaktoplysningerne. Så vender vi tilbage med et tilbud.</p></div>
 <nav class="steps" aria-label="Formulartrin"><a href="{{ route('inquiries.create') }}">1 · Behov</a><a href="{{ route('inquiries.details') }}">2 · Uddybning</a><span class="current">3 · Kontakt</span></nav>
 
 <div class="card review-card">
