@@ -14,7 +14,7 @@
     @csrf
     @if ($errors->any())<p class="error-summary" role="alert">Gennemgå de markerede svar.</p>@endif
 
-    @foreach (['solution_types' => ['Hvilken løsning søger I?', 'Vælg gerne flere.'], 'intended_users' => ['Hvem skal bruge løsningen?', 'Vælg gerne flere.'], 'capabilities' => ['Hvad skal løsningen kunne?', 'Vælg det, I forventer at få brug for.']] as $group => [$heading, $help])
+    @foreach (['solution_types' => ['Hvilke løsninger har jeres virksomhed brug for?', 'Vælg gerne flere.'], 'intended_users' => ['Hvem skal bruge løsningen?', 'Vælg gerne flere.'], 'capabilities' => ['Hvad skal løsningen kunne?', 'Vælg det, I forventer at få brug for.']] as $group => [$heading, $help])
         <section class="form-section">
             <fieldset>
                 <legend>{{ $heading }}</legend>
