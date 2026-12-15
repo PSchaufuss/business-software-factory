@@ -287,3 +287,12 @@ Import [n8n-pr-review-workflow.json](n8n-pr-review-workflow.json) into a new wor
 The prompt is in **PR Review Agent → Options → System Message**. The source copy is [pr-review-prompt.md](pr-review-prompt.md). The single **Call n8n Workflow Tool** node contains an embedded workflow that returns a bounded snapshot of the Issue, its recent discussion, and the PR evidence. The embedded workflow is included in the export. Import into an empty workflow so the context node keeps its original name. The agent cannot choose URLs or credentials. Reports remain in n8n; the workflow neither posts review comments nor changes labels or approvals.
 
 The tool's **Source** must be fixed to **Define Below**. The separate **Workflow JSON** field reads the JSON string prepared by **Prepare Review Context**.
+## Runner connection check
+
+Import [n8n-runner-connection-workflow.json](n8n-runner-connection-workflow.json) as a separate draft named **BSF - Check Runner Connection**. It has a manual trigger and makes one authenticated GET to the local runner at an unused Issue number. It needs no GitHub or model credential.
+
+1. Start the runner with `python factory/runner/runner.py serve-http` and set `BSF_RUNNER_HTTP_TOKEN` as described in the [runner guide](../runner/README.md). From Docker, n8n uses `host.docker.internal:8765` to reach the Windows host. The runner listens on Windows loopback.
+2. In **Read Runner Status**, select a dedicated **Header Auth** credential. Set the header name to `Authorization` and its value to `Bearer <runner token>`, using the same token as the runner. Store the value in the credential rather than in the node or an export.
+3. Use **Execute workflow**. Open **Verify Runner Connection → Output**. The expected output is `runnerReachable: true`, `credentialAccepted: true`, and `statusCode: 404`. The 404 is expected because the probe uses an unused job ID. A 401 means the runner rejected the credential.
+
+Keep the probe unpublished. A successful result establishes that the n8n HTTP Request node can reach the runner and authenticate. A separate supervised workflow will be needed to start a coding job and handle its result.
