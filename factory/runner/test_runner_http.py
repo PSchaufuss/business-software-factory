@@ -8,6 +8,50 @@ from runner_http import http_server
 
 
 class RunnerHttpTests(unittest.TestCase):
+    def test_collect_results_is_authenticated_bounded_and_read_only(self):
+        token = "fake_test_token_without_real_credentials"
+        fixture = {"issue": 17, "status": "question", "attempt": 1, "branch": "issue-17",
+                   "pr": None, "updated_at": "2026-12-15T12:00:00Z",
+                   "detail": "Which fictional bakery page?", "thread_id": "private-session"}
+        done = dict(fixture, issue=18, status="done", branch="issue-18", pr=39)
+        stuck = dict(fixture, issue=19, status="stuck", branch="issue-19")
+        store = Mock(recent_results=Mock(return_value=[fixture, done, stuck]))
+        run = Mock()
+        with http_server(store, run, token, 0) as server:
+            worker = threading.Thread(target=server.serve_forever)
+            worker.start()
+            conn = http.client.HTTPConnection(*server.server_address, timeout=5)
+
+            def request(method="GET", authenticated=True):
+                headers = {"Authorization": f"Bearer {token}"} if authenticated else {}
+                conn.request(method, "/results", headers=headers)
+                response = conn.getresponse()
+                return response.status, json.loads(response.read())
+
+            try:
+                self.assertEqual(request(authenticated=False)[0], 401)
+                self.assertEqual(request(method="POST")[0], 404)
+                status, body = request()
+                self.assertEqual(status, 200)
+                self.assertFalse(body["truncated"])
+                self.assertEqual(body["results"][0]["question"], fixture["detail"])
+                self.assertEqual(body["results"][1]["pr"], 39)
+                self.assertEqual(body["results"][2]["status"], "stuck")
+                for result in body["results"]:
+                    self.assertNotIn("thread_id", result)
+                    self.assertNotIn("detail", result)
+                store.recent_results.return_value = [fixture] * 51
+                status, body = request()
+                self.assertEqual(status, 200)
+                self.assertTrue(body["truncated"])
+                self.assertEqual(len(body["results"]), 50)
+                store.recent_results.assert_called_with(51)
+                run.assert_not_called()
+            finally:
+                conn.close()
+                server.shutdown()
+                worker.join()
+
     def test_start_returns_before_worker_finishes_and_deduplicates(self):
         token = "fake_test_token_without_real_credentials"
         started = threading.Event()

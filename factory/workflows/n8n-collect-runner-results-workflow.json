@@ -1,0 +1,119 @@
+{
+  "name": "BSF - Collect Runner Results",
+  "active": false,
+  "nodes": [
+    {
+      "id": "994a4df4-c173-4cc7-a1ba-000000000001",
+      "name": "Every minute",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 1
+            }
+          ]
+        }
+      },
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": "994a4df4-c173-4cc7-a1ba-000000000002",
+      "name": "Manual test",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "parameters": {},
+      "position": [
+        0,
+        160
+      ]
+    },
+    {
+      "id": "994a4df4-c173-4cc7-a1ba-000000000003",
+      "name": "Read Runner Results",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "GET",
+        "url": "http://host.docker.internal:8765/results",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 5000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "position": [
+        240,
+        80
+      ]
+    },
+    {
+      "id": "994a4df4-c173-4cc7-a1ba-000000000004",
+      "name": "Collect Results",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "\nconst {statusCode, body} = $input.first().json;\nif (statusCode !== 200 || !Array.isArray(body?.results) ||\n    body.results.length > 50 || typeof body.truncated !== 'boolean')\n  throw new Error('Runner did not return a valid result list.');\nif (body.truncated)\n  throw new Error('Runner result list is truncated. Inspect job history before relying on this snapshot.');\nconst seen = new Set();\nreturn body.results.map(result => {\n  const {issue, attempt, branch, status, pr, updated_at} = result;\n  const positive = value => Number.isSafeInteger(value) && value > 0;\n  if (!positive(issue) || !positive(attempt) || branch !== 'issue-' + issue ||\n      typeof updated_at !== 'string' || !Number.isFinite(Date.parse(updated_at)) ||\n      !['done', 'question', 'stuck'].includes(status) || seen.has(issue))\n    throw new Error('Invalid runner result.');\n  seen.add(issue);\n  const output = {issue, attempt, branch, status, updatedAt: updated_at, resultKey: issue + ':' + attempt};\n  if (status === 'done') {\n    if (!positive(pr)) throw new Error('Done result is missing its pull request.');\n    output.pr = pr;\n  } else if (status === 'question') {\n    if (typeof result.question !== 'string' || !result.question.trim() || result.question.length > 1000)\n      throw new Error('Question result is missing its bounded question.');\n    output.question = result.question;\n  }\n  return {json: output};\n});"
+      },
+      "position": [
+        480,
+        80
+      ]
+    }
+  ],
+  "connections": {
+    "Every minute": {
+      "main": [
+        [
+          {
+            "node": "Read Runner Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Manual test": {
+      "main": [
+        [
+          {
+            "node": "Read Runner Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Runner Results": {
+      "main": [
+        [
+          {
+            "node": "Collect Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Europe/Copenhagen"
+  }
+}

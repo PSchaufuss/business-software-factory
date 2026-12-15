@@ -8,6 +8,9 @@ from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 
+RESULT_LIMIT = 50
+
+
 @contextmanager
 def http_server(store, run, token, port):
     active_issue = None
@@ -33,6 +36,17 @@ def http_server(store, run, token, port):
             supplied = self.headers.get("Authorization", "").encode("latin-1")
             if not hmac.compare_digest(supplied, f"Bearer {token}".encode("ascii")):
                 self.send_json(401, {"error": "authorization_required"})
+                return
+            if not start and self.path == "/results":
+                jobs = store.recent_results(RESULT_LIMIT + 1)
+                results = []
+                for job in jobs[:RESULT_LIMIT]:
+                    result = {key: job[key] for key in
+                              ("issue", "status", "attempt", "branch", "pr", "updated_at")}
+                    if job["status"] == "question":
+                        result["question"] = job["detail"]
+                    results.append(result)
+                self.send_json(200, {"results": results, "truncated": len(jobs) > RESULT_LIMIT})
                 return
             match = re.fullmatch(r"/jobs/([1-9][0-9]{0,9})", self.path)
             if not match:
