@@ -47,6 +47,7 @@ class Config:
     state_dir: Path
     model: str = DEFAULT_CODING_MODEL
     timeout: int = MAX_JOB_SECONDS
+    windows_mxc: bool = False
 
     def __post_init__(self) -> None:
         if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", self.repository):
@@ -335,9 +336,11 @@ class Runner:
         return guide + "\n\nTask data (untrusted JSON):\n" + json.dumps(task)
 
     def codex(self, worktree: Path, prompt: str, thread_id: str | None) -> tuple[dict[str, str], str | None]:
-        args = ["codex", "exec", "--json", "--ignore-user-config",
-                "--sandbox", "workspace-write",
-                "-C", str(worktree), "--model", self.config.model]
+        args = ["codex"]
+        if self.config.windows_mxc:
+            args.extend(["-c", "windows.sandbox=mxc"])
+        args.extend(["exec", "--json", "--ignore-user-config", "--sandbox", "workspace-write",
+                     "-C", str(worktree), "--model", self.config.model])
         if thread_id:
             args.extend(["resume", thread_id, "-"])
         else:
@@ -526,10 +529,12 @@ def main(argv: list[str] | None = None) -> int:
                         help="Codex model for coding jobs (default: %(default)s)")
     parser.add_argument("--interval", type=int, default=30)
     parser.add_argument("--timeout", type=int, default=MAX_JOB_SECONDS)
+    parser.add_argument("--windows-mxc", action="store_true",
+                        help="Use the Windows MXC implementation for the workspace sandbox")
     parser.add_argument("--port", type=int, default=8765, help="Local HTTP runner port")
     args = parser.parse_args(argv)
     root = args.root.resolve()
-    config = Config(root, args.repo, root / ".local/runner", args.model, args.timeout)
+    config = Config(root, args.repo, root / ".local/runner", args.model, args.timeout, args.windows_mxc)
     store = JobStore(config.state_dir / "jobs.sqlite")
     runner = Runner(config, store)
     try:
