@@ -303,6 +303,14 @@ Keep the probe unpublished. A successful result establishes that the n8n HTTP Re
 
 For the first supervised trial, import it unpublished. Select the repository GitHub credential in **List Building Issues** and the runner Header Auth credential in **Start Runner Job**. Start the runner in HTTP mode. With the queue empty, a manual test should stop at **Select Building Issue**. When the owner is ready for a live test, they approve one synthetic Issue and wait for dispatch to set `Building`. Use the manual trigger and inspect **Verify Runner Acknowledgment**. An accepted response means the runner received the request. It does not show that coding has completed. After a temporary connection error, check the existing job before rerunning. The runner reports an existing job without starting another attempt.
 
-The runner still writes questions, failures and PRs to GitHub itself. n8n result collection and automatic resume after an owner answer need separate work. Keep the start workflow unpublished until the supervised trial is ready.
+The runner still writes questions, failures and PRs to GitHub itself. Use the read-only result collector below to inspect those outcomes in n8n. Automatic resume after an owner answer needs separate work. Keep the start workflow unpublished until the supervised trial is ready.
 
 Regenerate the export with `node factory/workflows/build-n8n-start-building-job.mjs` and check it with `node --test factory/workflows/n8n-start-building-job.test.mjs`.
+
+## Collect runner results (Basic B)
+
+[n8n-collect-runner-results-workflow.json](n8n-collect-runner-results-workflow.json) is a separate inactive export. **BSF - Collect Runner Results** reads `GET /results` with the same Header Auth credential as the connection check. It produces one item per terminal Issue with status `done`, `question` or `stuck`. Done includes a PR number and question includes the question text. Each item has a result key made from its Issue number and attempt. The current snapshot repeats results on polling and does not apply GitHub changes or acknowledge results.
+
+After updating and restarting the runner from a checkout containing `GET /results`, import the workflow as an unpublished draft. Choose the runner credential in **Read Runner Results**. Use **Manual test** and inspect **Collect Results**. An empty store returns no output items. The workflow fails visibly if the bounded snapshot is truncated. Keep it unpublished during the first trial.
+
+Regenerate with `node factory/workflows/build-n8n-collect-runner-results.mjs` and run the simulated cases with `node --test factory/workflows/n8n-collect-runner-results.test.mjs`. No model call is needed for those tests.

@@ -32,11 +32,12 @@ Set `BSF_RUNNER_HTTP_TOKEN` to a random URL-safe token of 32–128 characters us
 | --- | --- |
 | `POST /jobs/17` with no body | `202` when accepted. The worker checks that #17 is the only eligible Building Issue and verifies the owner checks before running Codex. |
 | `GET /jobs/17` | `200` with running or stored job status, or `404` for an unknown job. Stored results include the attempt, branch and PR number when available. |
+| `GET /results` | `200` with up to 50 latest terminal jobs and a `truncated` indicator. Results include Issue, attempt, branch, status, timestamp, PR number when available, and question text for `question`. |
 | Repeated POST for the same Issue | Reports the running or stored job without scheduling another attempt. |
 | POST while another Issue is running | `409 worker_busy`. |
 | Worker stops before recording a job | `409 job_not_started` for the latest rejected dispatch. Check GitHub eligibility or the runner setup before restarting the HTTP listener. |
 
-This mode supports the first attempt through HTTP. Question/retry orchestration, access from the n8n Docker container, and result handling in n8n are follow-up work. The runner still handles GitHub comments, labels and PR creation in this mode. Keep the listener bound to loopback.
+This mode supports the first attempt through HTTP. The results endpoint is a read-only snapshot of the latest state for each Issue. The snapshot can repeat results on later reads. The runner still handles GitHub comments, labels and PR creation in this mode. Moving those writes into n8n and resuming after an owner answer need separate review. Keep the listener bound to loopback.
 
 ## Model choices
 

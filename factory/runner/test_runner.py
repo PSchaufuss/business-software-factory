@@ -113,6 +113,19 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(self.store.get(17)["status"], "stuck")
         self.assertEqual(self.runner.record["labels"][0]["name"], "Stuck")
 
+    def test_recent_results_only_returns_latest_terminal_state_per_issue(self):
+        self.store.put(17, "done", 1, "issue-17", pr=32)
+        self.store.put(18, "question", 1, "issue-18", "Which fictional bakery page?")
+        self.store.put(19, "question", 1, "issue-19", "An earlier question.")
+        self.store.put(19, "running", 2, "issue-19", thread_id="fake-session")
+        self.store.put(20, "stuck", 1, "issue-20", "TimeoutExpired")
+        by_issue = {job["issue"]: job for job in self.store.recent_results(50)}
+        self.assertEqual(set(by_issue), {17, 18, 20})
+        self.assertEqual(by_issue[17]["pr"], 32)
+        self.assertEqual(by_issue[18]["detail"], "Which fictional bakery page?")
+        self.assertEqual(by_issue[20]["status"], "stuck")
+        self.assertEqual(len(self.store.recent_results(1)), 1)
+
     def test_changed_state_during_agent_run_prevents_publication(self):
         def codex(worktree, prompt, thread_id):
             self.runner.record["labels"] = [{"name": "Approved"}]

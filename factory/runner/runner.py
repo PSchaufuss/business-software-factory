@@ -85,6 +85,14 @@ class JobStore:
             "SELECT * FROM jobs WHERE status = 'running' ORDER BY issue"
         )]
 
+    def recent_results(self, limit: int) -> list[dict[str, Any]]:
+        return [dict(row) for row in self.db.execute("""
+            SELECT issue, status, attempt, branch, pr, updated_at, detail
+            FROM jobs
+            WHERE status IN ('done', 'question', 'stuck')
+            ORDER BY updated_at DESC, issue DESC LIMIT ?
+        """, (limit,))]
+
     def list(self) -> list[dict[str, Any]]:
         return [dict(row) for row in self.db.execute(
             "SELECT * FROM jobs ORDER BY updated_at DESC"
