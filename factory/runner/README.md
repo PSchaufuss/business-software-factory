@@ -43,6 +43,8 @@ In HTTP mode the runner saves questions for the n8n collector to post with a que
 
 On Windows, verify `codex --version` and `codex login status` in the same terminal that will run Python. If the desktop app is installed but the terminal cannot find the command, use the [standalone Codex CLI Windows installer](https://github.com/openai/codex#installing-and-running-codex-cli) and start a fresh terminal. A failed job stays `Stuck` until the owner addresses the cause and replaces `Stuck` with `Approved`. The start workflow then requests a new attempt on the same Issue branch. The original failure remains in local job events.
 
+If the default Windows sandbox cannot launch shell commands, check whether [MXC is supported](https://learn.chatgpt.com/docs/windows/windows-sandbox#mxc-compatibility) in the intended worktree. On a host where the probe passes, run `python factory/runner/runner.py serve-http --windows-mxc`. The flag explicitly selects the MXC implementation for initial and resumed Codex jobs and keeps the `workspace-write` sandbox.
+
 ## Model choices
 
 | Role | Model | Where to configure it |

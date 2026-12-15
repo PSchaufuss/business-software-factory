@@ -2,6 +2,7 @@ import json
 import sys
 import tempfile
 import unittest
+from dataclasses import replace
 from datetime import datetime, timedelta
 from pathlib import Path
 from subprocess import CompletedProcess, TimeoutExpired
@@ -281,6 +282,15 @@ class RunnerTests(unittest.TestCase):
         self.assertTrue(calls[0][1]["codex_env"])
         self.assertIn("--output-schema", calls[0][0])
         self.assertEqual(calls[0][0][calls[0][0].index("--model") + 1], "gpt-6.2-sol")
+        self.assertNotIn("windows.sandbox=mxc", calls[0][0])
+        self.runner.config = replace(self.config, windows_mxc=True)
+        Runner.codex(self.runner, self.root, "synthetic", None)
+        Runner.codex(self.runner, self.root, "synthetic answer", "thread-17")
+        for args, kwargs in calls[1:]:
+            self.assertEqual(args[:4], ["codex", "-c", "windows.sandbox=mxc", "exec"])
+            self.assertEqual(args[args.index("--sandbox") + 1], "workspace-write")
+            self.assertTrue(kwargs["codex_env"])
+        self.assertEqual(calls[2][0][-3:], ["resume", "thread-17", "-"])
 
     def test_sqlite_job_history_survives_reopen(self):
         self.store.put(17, "question", 1, "issue-17", "Which page?", "thread-17")
