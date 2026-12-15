@@ -32,12 +32,13 @@ Set `BSF_RUNNER_HTTP_TOKEN` to a random URL-safe token of 32–128 characters us
 | --- | --- |
 | `POST /jobs/17` with no body | `202` when accepted. The worker checks that #17 is the only eligible Building Issue and verifies the owner checks before running Codex. |
 | `GET /jobs/17` | `200` with running or stored job status, or `404` for an unknown job. Stored results include the attempt, branch and PR number when available. |
+| `POST /jobs/17/resume/1` | Requests a resume of question attempt 1. The worker checks for the posted question, a later owner answer and fresh approval. Repeated requests for an already resumed attempt report the newer job. |
 | `GET /results` | `200` with up to 50 latest terminal jobs and a `truncated` indicator. Results include Issue, attempt, branch, status, timestamp, PR number when available, and question text for `question`. |
 | Repeated POST for the same Issue | Reports the running or stored job without scheduling another attempt. |
 | POST while another Issue is running | `409 worker_busy`. |
 | Worker stops before recording a job | `409 job_not_started` for the latest rejected dispatch. Check GitHub eligibility or the runner setup before restarting the HTTP listener. |
 
-This mode supports the first attempt through HTTP. The results endpoint is a read-only snapshot of the latest state for each Issue. The snapshot can repeat results on later reads. The runner still handles GitHub comments, labels and PR creation in this mode. Moving those writes into n8n and resuming after an owner answer need separate review. Keep the listener bound to loopback.
+In HTTP mode the runner saves questions for the n8n collector to post with a question marker and the `Waiting for you` label. After the question has been posted, the owner replies with a comment beginning `BSF answer:` and then reapplies `Approved`. After dispatch moves it to `Building`, the start workflow requests a resume for the recorded question attempt. The runner validates that both the question and reply came from the owner account and that approval follows the question and is no earlier than the answer. It reuses the saved Codex session and the same branch. The results endpoint can repeat the latest result on later reads. PR and failure writes still happen in the runner. Keep the listener bound to loopback.
 
 ## Model choices
 
@@ -55,7 +56,7 @@ Each Codex call has a 30-minute upper bound; setup, checks, and GitHub handoff a
 
 | Outcome | Local record | GitHub result | Owner action |
 | --- | --- | --- | --- |
-| Coding agent asks a question | `question` | Comment, `Waiting for you` | Answer on the Issue; existing workflow returns it to `Approved`. |
+| Coding agent asks a question | `question` | Comment, `Waiting for you` | Reply with `BSF answer:`, then apply `Approved` yourself so dispatch can resume the job. |
 | Coding job fails or times out | `stuck` | Generic comment, `Stuck` when GitHub is reachable | Inspect the local status and logs; decide whether to retry. |
 | Coding job finishes | `done` | Non-draft PR from `issue-N` to `main` | Review PR and checks; existing n8n workflow moves the Issue to `Your QA`. Owner merges or sends feedback. |
 

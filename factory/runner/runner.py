@@ -212,7 +212,7 @@ class Runner:
             raise RunnerError(f"Issue #{issue['number']} is not solely Building.")
         return "Building"
 
-    def owner_approved(self, number: int) -> None:
+    def owner_approved(self, number: int) -> str:
         events = self.api(f"issues/{number}/events?per_page=100")
         if not isinstance(events, list) or len(events) >= 100:
             raise RunnerError("Issue event history is invalid or needs pagination.")
@@ -221,6 +221,30 @@ class Runner:
         if not approvals or approvals[-1].get("actor", {}).get("login", "").lower() != \
                 self.config.repository.split("/")[0].lower():
             raise RunnerError(f"Issue #{number} has no owner-authored Approved event.")
+        return approvals[-1].get("created_at", "")
+
+    def owner_answer(self, number: int, attempt: int, approval: str,
+                     comments: list[dict[str, Any]]) -> dict[str, Any]:
+        marker = f"<!-- bsf-runner-question issue:{number} attempt:{attempt} -->\n"
+        owner = self.config.repository.split("/")[0].lower()
+        authored = [comment for comment in comments
+                    if (comment.get("user") or {}).get("login", "").lower() == owner]
+        questions = [comment for comment in authored
+                     if (comment.get("body") or "").startswith(marker)]
+        if len(questions) != 1:
+            raise RunnerError(f"Issue #{number} needs the posted question for attempt {attempt}.")
+        question = questions[0]
+        prefix = "BSF answer:"
+        for comment in reversed(authored):
+            body = (comment.get("body") or "").strip()
+            created = comment.get("created_at", "")
+            if (body.startswith(prefix) and 0 < len(body[len(prefix):].strip()) <= 2000
+                    and question.get("created_at", "") and question["created_at"] <= created <= approval
+                    and question["created_at"] < approval
+                    and isinstance(comment.get("id"), int) and comment["id"] > question.get("id", 0)
+                    and comment.get("updated_at", created) <= approval):
+                return comment
+        raise RunnerError(f"Issue #{number} needs a new owner answer and fresh approval.")
 
     def owner_created(self, issue: dict[str, Any]) -> None:
         user = issue.get("user")
@@ -405,7 +429,8 @@ class Runner:
             raise RunnerError("GitHub did not confirm the new pull request.")
         return pr["number"], "; ".join(checks)
 
-    def run_once(self, requested_issue: int | None = None) -> dict[str, Any] | None:
+    def run_once(self, requested_issue: int | None = None, *, resume_attempt: int | None = None,
+                 defer_question: bool = False) -> dict[str, Any] | None:
         if self.store.running():
             raise RunnerError("An interrupted running job needs explicit recovery.")
         candidate = self.choose(self.list_building())
@@ -418,30 +443,43 @@ class Runner:
         issue = self.issue(number)
         self.state(issue)
         self.owner_created(issue)
-        self.owner_approved(number)
+        approval = self.owner_approved(number)
         prior = self.store.get(number)
+        if resume_attempt is not None and (
+                not prior or prior["status"] != "question" or prior["attempt"] != resume_attempt):
+            raise RunnerError(f"Issue #{number} has no matching question attempt to resume.")
         if prior and prior["status"] == "done":
             return {"issue": number, "status": "done", "pr": prior["pr"]}
+        resumed = bool(prior and prior["status"] == "question")
+        comments = None
+        if resumed:
+            if not prior["thread_id"] or (requested_issue is not None and resume_attempt is None):
+                raise RunnerError(f"Issue #{number} needs an explicit resumable question attempt.")
+            comments = self.comments(number)
+            answer = self.owner_answer(number, prior["attempt"], approval, comments)
+            # Keep the verified answer visible even if many comments arrived after it.
+            comments = [comment for comment in comments if comment is not answer] + [answer]
         existing = self.existing_pr(number)
         if existing:
             self.store.put(number, "done", prior["attempt"] if prior else 1,
                            f"issue-{number}", "Existing open PR.", pr=existing)
             return {"issue": number, "status": "done", "pr": existing}
-        resumed = bool(prior and prior["status"] == "question" and prior["thread_id"])
         attempt = prior["attempt"] + 1 if prior else 1
         thread_id = prior["thread_id"] if resumed else None
         self.store.put(number, "running", attempt, f"issue-{number}", thread_id=thread_id)
         try:
             self.authenticate_codex()
-            comments = self.comments(number)
+            if comments is None:
+                comments = self.comments(number)
             worktree = self.worktree(number)
             prompt = self.prompt(issue, comments, resumed)
             result, thread_id = self.codex(worktree, prompt, thread_id)
             self.state(self.issue(number))
             if result["status"] == "question":
                 marker = f"<!-- bsf-runner-question issue:{number} attempt:{attempt} -->"
-                self.comment_once(number, marker, result["question"][:2000])
-                self.change_state(number, "Waiting for you")
+                if not defer_question:
+                    self.comment_once(number, marker, result["question"][:1000])
+                    self.change_state(number, "Waiting for you")
                 self.store.put(number, "question", attempt, f"issue-{number}",
                                result["question"], thread_id=thread_id)
                 return {"issue": number, "status": "question"}
@@ -491,10 +529,14 @@ def main(argv: list[str] | None = None) -> int:
                 if not 1 <= args.port <= 65535:
                     raise RunnerError("The HTTP port must be between 1 and 65535.")
 
-                def run_requested(issue: int) -> None:
+                def run_requested(issue: int, resume_attempt: int | None = None) -> None:
                     worker_store = JobStore(config.state_dir / "jobs.sqlite")
                     try:
-                        Runner(config, worker_store).run_once(requested_issue=issue)
+                        Runner(config, worker_store).run_once(
+                            requested_issue=issue, resume_attempt=resume_attempt, defer_question=True)
+                    except RunnerError as exc:
+                        print(f"Issue #{issue} was not started: {exc}", file=sys.stderr, flush=True)
+                        raise
                     finally:
                         worker_store.close()
 

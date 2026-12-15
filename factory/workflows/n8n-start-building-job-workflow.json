@@ -72,12 +72,12 @@
       ]
     },
     {
-      "id": "33129d03-4866-483a-8407-000000000005",
-      "name": "Start Runner Job",
+      "id": "33129d03-4866-483a-8407-000000000007",
+      "name": "Read Prior Runner Job",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "parameters": {
-        "method": "POST",
+        "method": "GET",
         "url": "={{ 'http://host.docker.internal:8765/jobs/' + $json.number }}",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
@@ -103,6 +103,50 @@
       ]
     },
     {
+      "id": "33129d03-4866-483a-8407-000000000008",
+      "name": "Prepare Start or Resume",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "\nconst {number} = $('Select Building Issue').first().json;\nconst {statusCode, body} = $input.first().json;\nif (statusCode === 404 && body?.error === 'not_found') return [{json: {path: String(number)}}];\nif (statusCode !== 200 || body?.issue !== number)\n  throw new Error('Could not read the runner state for issue #' + number + '.');\nif (['running', 'done', 'stuck'].includes(body.status)) return [];\nif (body.status !== 'question' || !Number.isSafeInteger(body.attempt) || body.attempt < 1)\n  throw new Error('Runner returned an invalid question attempt.');\nreturn [{json: {path: number + '/resume/' + body.attempt}}];"
+      },
+      "position": [
+        960,
+        80
+      ]
+    },
+    {
+      "id": "33129d03-4866-483a-8407-000000000005",
+      "name": "Start Runner Job",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://host.docker.internal:8765/jobs/' + $json.path }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 5000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "responseFormat": "json",
+              "neverError": true
+            }
+          }
+        }
+      },
+      "position": [
+        1200,
+        80
+      ]
+    },
+    {
       "id": "33129d03-4866-483a-8407-000000000006",
       "name": "Verify Runner Acknowledgment",
       "type": "n8n-nodes-base.code",
@@ -111,7 +155,7 @@
         "jsCode": "\nconst {number} = $('Select Building Issue').first().json;\nconst {statusCode, body} = $input.first().json;\nconst allowed = statusCode === 202 ? ['accepted', 'running'] :\n  statusCode === 200 ? ['running', 'done', 'question', 'stuck'] : [];\nif (body?.issue !== number || !allowed.includes(body.status))\n  throw new Error('Runner did not acknowledge issue #' + number + ' (HTTP ' + statusCode + ').');\nreturn [{json: {issue: number, status: body.status, statusCode}}];"
       },
       "position": [
-        960,
+        1440,
         80
       ]
     }
@@ -151,6 +195,28 @@
       ]
     },
     "Select Building Issue": {
+      "main": [
+        [
+          {
+            "node": "Read Prior Runner Job",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Prior Runner Job": {
+      "main": [
+        [
+          {
+            "node": "Prepare Start or Resume",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Start or Resume": {
       "main": [
         [
           {

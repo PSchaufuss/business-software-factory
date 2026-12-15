@@ -33,6 +33,17 @@ if (body?.issue !== number || !allowed.includes(body.status))
   throw new Error('Runner did not acknowledge issue #' + number + ' (HTTP ' + statusCode + ').');
 return [{json: {issue: number, status: body.status, statusCode}}];`;
 
+export const prepareStart = `
+const {number} = $('Select Building Issue').first().json;
+const {statusCode, body} = $input.first().json;
+if (statusCode === 404 && body?.error === 'not_found') return [{json: {path: String(number)}}];
+if (statusCode !== 200 || body?.issue !== number)
+  throw new Error('Could not read the runner state for issue #' + number + '.');
+if (['running', 'done', 'stuck'].includes(body.status)) return [];
+if (body.status !== 'question' || !Number.isSafeInteger(body.attempt) || body.attempt < 1)
+  throw new Error('Runner returned an invalid question attempt.');
+return [{json: {path: number + '/resume/' + body.attempt}}];`;
+
 function node(id, name, type, typeVersion, parameters, position) {
   return {id: '33129d03-4866-483a-8407-00000000000' + id, name,
     type: 'n8n-nodes-base.' + type, typeVersion, parameters, position};
@@ -50,14 +61,22 @@ export function buildWorkflow() {
       options: {timeout: 10000, response},
     }, [240, 80]),
     node(4, 'Select Building Issue', 'code', 2, {jsCode: selectIssue}, [480, 80]),
-    node(5, 'Start Runner Job', 'httpRequest', 4.2, {
-      method: 'POST', url: `={{ '${runnerUrl}' + $json.number }}`,
+    node(7, 'Read Prior Runner Job', 'httpRequest', 4.2, {
+      method: 'GET', url: `={{ '${runnerUrl}' + $json.number }}`,
       authentication: 'genericCredentialType', genericAuthType: 'httpHeaderAuth',
       options: {timeout: 5000,
         redirect: {redirect: {followRedirects: false}},
         response: {response: {...response.response, neverError: true}}},
     }, [720, 80]),
-    node(6, 'Verify Runner Acknowledgment', 'code', 2, {jsCode: verifyDispatch}, [960, 80]),
+    node(8, 'Prepare Start or Resume', 'code', 2, {jsCode: prepareStart}, [960, 80]),
+    node(5, 'Start Runner Job', 'httpRequest', 4.2, {
+      method: 'POST', url: `={{ '${runnerUrl}' + $json.path }}`,
+      authentication: 'genericCredentialType', genericAuthType: 'httpHeaderAuth',
+      options: {timeout: 5000,
+        redirect: {redirect: {followRedirects: false}},
+        response: {response: {...response.response, neverError: true}}},
+    }, [1200, 80]),
+    node(6, 'Verify Runner Acknowledgment', 'code', 2, {jsCode: verifyDispatch}, [1440, 80]),
   ];
   const connections = {};
   const link = (from, to) => {

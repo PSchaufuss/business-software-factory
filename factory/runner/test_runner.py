@@ -37,7 +37,8 @@ class FakeRunner(Runner):
 
     def comment_once(self, number, marker, body):
         if not any(marker in message["body"] for message in self.messages):
-            self.messages.append({"body": marker + "\n" + body, "user": {"login": "owner"}})
+            self.messages.append({"body": marker + "\n" + body, "user": {"login": "owner"},
+                                  "id": 1, "created_at": "2026-12-15T12:00:00Z"})
 
     def change_state(self, number, target):
         self.state(self.record)
@@ -47,7 +48,7 @@ class FakeRunner(Runner):
         pass
 
     def owner_approved(self, number):
-        pass
+        return "2026-12-15T12:02:00Z"
 
     def worktree(self, number):
         return self.config.root
@@ -96,8 +97,41 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(len(self.runner.messages), 1)
         self.assertEqual(self.runner.run_once(), None)
         self.runner.record["labels"] = [{"name": "Building"}]
+        with self.assertRaisesRegex(RunnerError, "owner answer"):
+            self.runner.run_once()
+        self.runner.messages.append({"id": 2, "user": {"login": "owner"},
+                                     "created_at": "2026-12-15T12:01:00Z",
+                                     "body": "BSF answer: the bread page."})
         self.runner.agent_result = {"status": "done", "summary": "Added page.", "question": ""}
         self.assertEqual(self.runner.run_once()["status"], "done")
+        self.assertEqual(self.store.get(17)["attempt"], 2)
+
+    def test_http_question_is_deferred_and_resumes_with_verified_owner_answer(self):
+        self.runner.agent_result = {"status": "question", "summary": "",
+                                    "question": "Which fictional bakery page?"}
+        self.assertEqual(self.runner.run_once(17, defer_question=True)["status"], "question")
+        self.assertEqual(self.runner.record["labels"][0]["name"], "Building")
+        self.assertEqual(self.runner.messages, [])
+        self.runner.comment_once(17, "<!-- bsf-runner-question issue:17 attempt:1 -->", "Which page?")
+        answer = {"id": 2, "user": {"login": "visitor"}, "created_at": "2026-12-15T12:01:00Z",
+                  "body": "BSF answer: the bread page."}
+        self.runner.messages.append(answer)
+        with self.assertRaisesRegex(RunnerError, "owner answer"):
+            self.runner.run_once(17, resume_attempt=1, defer_question=True)
+        answer["user"]["login"] = "owner"
+        self.runner.owner_approved = lambda number: "2026-12-15T11:59:00Z"
+        with self.assertRaisesRegex(RunnerError, "fresh approval"):
+            self.runner.run_once(17, resume_attempt=1, defer_question=True)
+        self.runner.owner_approved = lambda number: "2026-12-15T12:02:00Z"
+
+        def finish(worktree, prompt, thread_id):
+            self.assertEqual(thread_id, "test-thread")
+            self.assertIn("BSF answer: the bread page.", prompt)
+            return {"status": "done", "summary": "Added page.", "question": ""}, thread_id
+
+        self.runner.codex = finish
+        self.assertEqual(self.runner.run_once(17, resume_attempt=1, defer_question=True)["status"], "done")
+        self.assertEqual(self.store.get(17)["branch"], "issue-17")
         self.assertEqual(self.store.get(17)["attempt"], 2)
 
     def test_failure_is_stuck_without_raw_error_comment(self):
