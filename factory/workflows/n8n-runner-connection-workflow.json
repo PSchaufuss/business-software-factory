@@ -1,0 +1,63 @@
+{
+  "name": "BSF - Check Runner Connection",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "93f49104-637a-4f4a-af0f-005c539d8482",
+      "name": "Manual test",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "http://host.docker.internal:8765/jobs/9999999999",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 5000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "3d76c941-9e09-4bd0-8c37-ecd92ad51dcb",
+      "name": "Read Runner Status",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [240, 0]
+    },
+    {
+      "parameters": {
+        "jsCode": "const {statusCode, body} = $input.first().json;\nif (statusCode === 401) throw new Error('Runner rejected the Header Auth credential.');\nif (statusCode !== 404 || body?.error !== 'not_found') {\n  throw new Error('Expected the runner to return not_found for the unused probe ID.');\n}\nreturn [{json: {runnerReachable: true, credentialAccepted: true, statusCode, result: body.error}}];"
+      },
+      "id": "127204bb-3578-405e-8db0-5fbbe2d17dce",
+      "name": "Verify Runner Connection",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [480, 0]
+    }
+  ],
+  "connections": {
+    "Manual test": {
+      "main": [[{"node": "Read Runner Status", "type": "main", "index": 0}]]
+    },
+    "Read Runner Status": {
+      "main": [[{"node": "Verify Runner Connection", "type": "main", "index": 0}]]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
