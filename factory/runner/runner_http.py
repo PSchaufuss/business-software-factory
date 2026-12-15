@@ -1,0 +1,72 @@
+"""Loopback HTTP trigger and status for the runner's first attempt per Issue."""
+
+import hmac
+import json
+import re
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+
+@contextmanager
+def http_server(store, run, token, port):
+    active_issue = None
+    active_job = None
+
+    class Handler(BaseHTTPRequestHandler):
+        timeout = 5
+
+        def log_message(self, format, *args):
+            pass
+
+        def send_json(self, status, payload):
+            data = json.dumps(payload).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def dispatch(self, start):
+            nonlocal active_issue, active_job
+            supplied = self.headers.get("Authorization", "").encode("latin-1")
+            if not hmac.compare_digest(supplied, f"Bearer {token}".encode("ascii")):
+                self.send_json(401, {"error": "authorization_required"})
+                return
+            match = re.fullmatch(r"/jobs/([1-9][0-9]{0,9})", self.path)
+            if not match:
+                self.send_json(404, {"error": "not_found"})
+                return
+            issue = int(match[1])
+            if active_issue == issue and not active_job.done():
+                self.send_json(202 if start else 200, {"issue": issue, "status": "running"})
+                return
+            job = store.get(issue)
+            if job:
+                self.send_json(200, {
+                    key: job[key] for key in ("issue", "status", "attempt", "branch", "pr")
+                })
+                return
+            if active_issue == issue:
+                self.send_json(409, {"issue": issue, "error": "job_not_started"})
+                return
+            if not start:
+                self.send_json(404, {"error": "not_found"})
+                return
+            if (active_job and not active_job.done()) or store.running():
+                self.send_json(409, {"error": "worker_busy"})
+                return
+            active_issue = issue
+            active_job = executor.submit(run, issue)
+            self.send_json(202, {"issue": issue, "status": "accepted"})
+
+        def do_GET(self):
+            self.dispatch(start=False)
+
+        def do_POST(self):
+            self.dispatch(start=True)
+
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        with HTTPServer(("127.0.0.1", port), Handler) as server:
+            yield server

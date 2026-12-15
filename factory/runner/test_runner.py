@@ -136,6 +136,12 @@ class RunnerTests(unittest.TestCase):
             Runner.choose([issue(17), issue(18)])
         self.assertIsNone(Runner.choose([issue(label="Approved")]))
 
+    def test_explicit_dispatch_cannot_start_a_different_building_issue(self):
+        with self.assertRaisesRegex(RunnerError, "requested Issue"):
+            self.runner.run_once(requested_issue=18)
+        self.assertIsNone(self.store.get(17))
+        self.assertEqual(self.runner.run_once(requested_issue=17)["status"], "done")
+
     def test_rejects_state_outside_repository_and_long_timeout(self):
         with self.assertRaises(RunnerError):
             Config(self.root, "owner/repo", self.root.parent, timeout=60)

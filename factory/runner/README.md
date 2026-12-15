@@ -24,6 +24,20 @@ python factory/runner/runner.py recover
 
 `serve` first checks GitHub on startup and repeats the check at the configured interval. n8n assigns the `Building` label, which makes the Issue eligible for the runner's next check.
 
+### Optional HTTP handoff
+
+Set `BSF_RUNNER_HTTP_TOKEN` to a random URL-safe token of 32–128 characters using local secret storage. Start `python factory/runner/runner.py serve-http` to listen on `127.0.0.1:8765`. Send an `Authorization: Bearer <token>` header with every request. Use the same token only in the intended local caller. The HTTP mode shares its worker lock and SQLite state with the polling mode.
+
+| Request | Response |
+| --- | --- |
+| `POST /jobs/17` with no body | `202` when accepted. The worker checks that #17 is the only eligible Building Issue and verifies the owner checks before running Codex. |
+| `GET /jobs/17` | `200` with running or stored job status, or `404` for an unknown job. Stored results include the attempt, branch and PR number when available. |
+| Repeated POST for the same Issue | Reports the running or stored job without scheduling another attempt. |
+| POST while another Issue is running | `409 worker_busy`. |
+| Worker stops before recording a job | `409 job_not_started` for the latest rejected dispatch. Check GitHub eligibility or the runner setup before restarting the HTTP listener. |
+
+This mode supports the first attempt through HTTP. Question/retry orchestration, access from the n8n Docker container, and result handling in n8n are follow-up work. The runner still handles GitHub comments, labels and PR creation in this mode. Keep the listener bound to loopback.
+
 ## Model choices
 
 | Role | Model | Where to configure it |

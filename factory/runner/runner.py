@@ -156,6 +156,7 @@ class Runner:
                 input_text: str | None = None, timeout: int = 60,
                 codex_env: bool = False) -> str:
         env = os.environ.copy()
+        env.pop("BSF_RUNNER_HTTP_TOKEN", None)
         if codex_env:
             # Never silently change a subscription-authenticated job to API billing.
             for name in ("OPENAI_API_KEY", "CODEX_API_KEY", "GH_TOKEN", "GITHUB_TOKEN",
@@ -396,10 +397,13 @@ class Runner:
             raise RunnerError("GitHub did not confirm the new pull request.")
         return pr["number"], "; ".join(checks)
 
-    def run_once(self) -> dict[str, Any] | None:
+    def run_once(self, requested_issue: int | None = None) -> dict[str, Any] | None:
         if self.store.running():
             raise RunnerError("An interrupted running job needs explicit recovery.")
         candidate = self.choose(self.list_building())
+        if requested_issue is not None and (
+                candidate is None or candidate["number"] != requested_issue):
+            raise RunnerError("The requested Issue is not the sole Building candidate.")
         if candidate is None:
             return None
         number = candidate["number"]
@@ -452,13 +456,14 @@ class Runner:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Local Basic B coding runner")
-    parser.add_argument("action", choices=["once", "serve", "status", "recover"])
+    parser.add_argument("action", choices=["once", "serve", "serve-http", "status", "recover"])
     parser.add_argument("--repo", default="PSchaufuss/business-software-factory")
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[2])
     parser.add_argument("--model", default=DEFAULT_CODING_MODEL,
                         help="Codex model for coding jobs (default: %(default)s)")
     parser.add_argument("--interval", type=int, default=30)
     parser.add_argument("--timeout", type=int, default=MAX_JOB_SECONDS)
+    parser.add_argument("--port", type=int, default=8765, help="Local HTTP runner port")
     args = parser.parse_args(argv)
     root = args.root.resolve()
     config = Config(root, args.repo, root / ".local/runner", args.model, args.timeout)
@@ -469,6 +474,29 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps({"jobs": store.list(), "recent_events": store.events()}, indent=2))
             return 0
         with single_worker(config.state_dir / "worker.lock"):
+            if args.action == "serve-http":
+                from runner_http import http_server
+
+                token = os.environ.get("BSF_RUNNER_HTTP_TOKEN", "")
+                if not re.fullmatch(r"[A-Za-z0-9_-]{32,128}", token):
+                    raise RunnerError("Set BSF_RUNNER_HTTP_TOKEN to a random URL-safe token (32–128 characters).")
+                if not 1 <= args.port <= 65535:
+                    raise RunnerError("The HTTP port must be between 1 and 65535.")
+
+                def run_requested(issue: int) -> None:
+                    worker_store = JobStore(config.state_dir / "jobs.sqlite")
+                    try:
+                        Runner(config, worker_store).run_once(requested_issue=issue)
+                    finally:
+                        worker_store.close()
+
+                with http_server(store, run_requested, token, args.port) as server:
+                    print(f"Runner HTTP listening on 127.0.0.1:{args.port}", flush=True)
+                    try:
+                        server.serve_forever()
+                    except KeyboardInterrupt:
+                        pass
+                return 0
             if args.action == "recover":
                 for job in store.running():
                     issue = job["issue"]
