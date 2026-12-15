@@ -1,4 +1,5 @@
 import json
+import sys
 import tempfile
 import unittest
 from datetime import datetime, timedelta
@@ -154,6 +155,13 @@ class RunnerTests(unittest.TestCase):
                 ["codex"], 0, stdout="", stderr="Logged in using ChatGPT\n")):
             Runner.authenticate_codex(self.runner)
             self.assertEqual(self.runner.command(["codex", "exec"]), "")
+
+    def test_command_preserves_danish_utf8_in_and_out(self):
+        message = "Hvilken sætning foretrækker du? Vi følger op på din henvendelse."
+        child = ("import sys; message = sys.stdin.buffer.read().decode('utf-8'); "
+                 "sys.stdout.buffer.write(message.encode('utf-8'))")
+        self.assertEqual(self.runner.command([sys.executable, "-c", child], input_text=message),
+                         message)
 
     def test_stuck_retry_requires_new_approval_and_starts_a_new_session(self):
         self.store.put(17, "stuck", 1, "issue-17", "Missing CLI", thread_id="interrupted")
