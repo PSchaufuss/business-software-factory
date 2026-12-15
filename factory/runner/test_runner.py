@@ -1,6 +1,7 @@
 import json
 import tempfile
 import unittest
+from datetime import datetime, timedelta
 from pathlib import Path
 from subprocess import TimeoutExpired
 
@@ -146,6 +147,25 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(self.runner.run_once()["status"], "stuck")
         self.assertEqual(self.store.get(17)["status"], "stuck")
         self.assertEqual(self.runner.record["labels"][0]["name"], "Stuck")
+
+    def test_stuck_retry_requires_new_approval_and_starts_a_new_session(self):
+        self.store.put(17, "stuck", 1, "issue-17", "Missing CLI", thread_id="interrupted")
+        failed_at = datetime.fromisoformat(self.store.get(17)["updated_at"])
+        self.runner.owner_approved = lambda number: failed_at.isoformat()
+        with self.assertRaisesRegex(RunnerError, "fresh owner approval"):
+            self.runner.run_once(17, retry_attempt=1)
+        self.assertEqual(self.store.get(17)["attempt"], 1)
+        self.runner.owner_approved = lambda number: (failed_at + timedelta(seconds=1)).isoformat()
+
+        def finish(worktree, prompt, thread_id):
+            self.assertIsNone(thread_id)
+            return self.runner.agent_result, "retry-session"
+
+        self.runner.codex = finish
+        self.assertEqual(self.runner.run_once(17, retry_attempt=1)["status"], "done")
+        self.assertEqual(self.store.get(17)["attempt"], 2)
+        self.assertEqual(self.store.get(17)["branch"], "issue-17")
+        self.assertEqual([event["kind"] for event in self.store.events()], ["done", "running", "stuck"])
 
     def test_recent_results_only_returns_latest_terminal_state_per_issue(self):
         self.store.put(17, "done", 1, "issue-17", pr=32)

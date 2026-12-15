@@ -11,10 +11,13 @@ class RunnerHttpTests(unittest.TestCase):
     def test_resume_endpoint_uses_expected_attempt_and_deduplicates(self):
         token = "fake_test_token_without_real_credentials"
         records = {17: {"issue": 17, "status": "question", "attempt": 1,
-                        "branch": "issue-17", "pr": None}}
+                        "branch": "issue-17", "pr": None},
+                   18: {"issue": 18, "status": "stuck", "attempt": 1,
+                        "branch": "issue-18", "pr": None}}
         store = Mock(get=records.get, running=lambda: [])
 
-        def finish(issue, attempt):
+        def finish(issue, attempt=None, *, retry_attempt=None):
+            attempt = attempt if retry_attempt is None else retry_attempt
             records[issue] = dict(records[issue], status="done", attempt=attempt + 1, pr=42)
 
         run = Mock(side_effect=finish)
@@ -43,10 +46,14 @@ class RunnerHttpTests(unittest.TestCase):
             worker.start()
             try:
                 self.assertEqual(post(server, "/jobs/17/resume/1")[1]["pr"], 42)
+                self.assertEqual(post(server, "/jobs/18/resume/1")[0], 409)
+                self.assertEqual(post(server, "/jobs/18/retry/1")[0], 202)
             finally:
                 server.shutdown()
                 worker.join()
-        run.assert_called_once_with(17, 1)
+        self.assertEqual(records[18]["attempt"], 2)
+        self.assertEqual(run.call_args_list[0].args, (17, 1))
+        self.assertEqual(run.call_args_list[1].kwargs, {"retry_attempt": 1})
 
     def test_collect_results_is_authenticated_bounded_and_read_only(self):
         token = "fake_test_token_without_real_credentials"

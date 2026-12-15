@@ -50,27 +50,29 @@ def http_server(store, run, token, port):
                 return
             path = r"/jobs/([1-9][0-9]{0,9})"
             if start:
-                path += r"(?:/resume/([1-9][0-9]{0,8}))?"
+                path += r"(?:/(resume|retry)/([1-9][0-9]{0,8}))?"
             match = re.fullmatch(path, self.path)
             if not match:
                 self.send_json(404, {"error": "not_found"})
                 return
             issue = int(match[1])
-            resume_attempt = int(match[2]) if start and match[2] else None
+            action = match[2] if start else None
+            previous_attempt = int(match[3]) if action else None
             if active_issue == issue and not active_job.done():
                 self.send_json(202 if start else 200, {"issue": issue, "status": "running"})
                 return
             job = store.get(issue)
-            if job and (resume_attempt is None or job["attempt"] > resume_attempt):
+            if job and (previous_attempt is None or job["attempt"] > previous_attempt):
                 self.send_json(200, {
                     key: job[key] for key in ("issue", "status", "attempt", "branch", "pr")
                 })
                 return
-            if resume_attempt is not None and (
-                    not job or job["status"] != "question" or job["attempt"] != resume_attempt):
-                self.send_json(409, {"issue": issue, "error": "question_attempt_mismatch"})
+            expected_status = {"resume": "question", "retry": "stuck"}.get(action)
+            if expected_status and (
+                    not job or job["status"] != expected_status or job["attempt"] != previous_attempt):
+                self.send_json(409, {"issue": issue, "error": "job_attempt_mismatch"})
                 return
-            if active_issue == issue and resume_attempt is None:
+            if active_issue == issue and previous_attempt is None:
                 self.send_json(409, {"issue": issue, "error": "job_not_started"})
                 return
             if not start:
@@ -80,8 +82,12 @@ def http_server(store, run, token, port):
                 self.send_json(409, {"error": "worker_busy"})
                 return
             active_issue = issue
-            active_job = (executor.submit(run, issue) if resume_attempt is None
-                          else executor.submit(run, issue, resume_attempt))
+            if action == "resume":
+                active_job = executor.submit(run, issue, previous_attempt)
+            elif action == "retry":
+                active_job = executor.submit(run, issue, retry_attempt=previous_attempt)
+            else:
+                active_job = executor.submit(run, issue)
             self.send_json(202, {"issue": issue, "status": "accepted"})
 
         def do_GET(self):

@@ -108,7 +108,7 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "parameters": {
-        "jsCode": "\nconst {number} = $('Select Building Issue').first().json;\nconst {statusCode, body} = $input.first().json;\nif (statusCode === 404 && body?.error === 'not_found') return [{json: {path: String(number)}}];\nif (statusCode !== 200 || body?.issue !== number)\n  throw new Error('Could not read the runner state for issue #' + number + '.');\nif (['running', 'done', 'stuck'].includes(body.status)) return [];\nif (body.status !== 'question' || !Number.isSafeInteger(body.attempt) || body.attempt < 1)\n  throw new Error('Runner returned an invalid question attempt.');\nreturn [{json: {path: number + '/resume/' + body.attempt}}];"
+        "jsCode": "\nconst {number} = $('Select Building Issue').first().json;\nconst {statusCode, body} = $input.first().json;\nif (statusCode === 404 && body?.error === 'not_found') return [{json: {path: String(number)}}];\nif (statusCode !== 200 || body?.issue !== number)\n  throw new Error('Could not read the runner state for issue #' + number + '.');\nif (['running', 'done'].includes(body.status)) return [];\nconst action = {question: 'resume', stuck: 'retry'}[body.status];\nif (!action || !Number.isSafeInteger(body.attempt) || body.attempt < 1)\n  throw new Error('Runner returned an invalid previous attempt.');\nreturn [{json: {path: number + '/' + action + '/' + body.attempt}}];"
       },
       "position": [
         960,
