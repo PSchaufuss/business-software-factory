@@ -341,11 +341,11 @@ class Runner:
             args.extend(["-c", "windows.sandbox=mxc"])
         args.extend(["exec", "--json", "--ignore-user-config", "--sandbox", "workspace-write",
                      "-C", str(worktree), "--model", self.config.model])
+        schema = self.config.root / "factory/runner/result.schema.json"
         if thread_id:
-            args.extend(["resume", thread_id, "-"])
+            args.extend(["resume", "--output-schema", str(schema), thread_id, "-"])
         else:
-            args.extend(["--output-schema", str(
-                self.config.root / "factory/runner/result.schema.json"), "-"])
+            args.extend(["--output-schema", str(schema), "-"])
         raw = self.command(args, cwd=worktree, input_text=prompt,
                            timeout=self.config.timeout, codex_env=True)
         events = [json.loads(line) for line in raw.splitlines() if line.strip()]
@@ -485,15 +485,20 @@ class Runner:
         attempt = prior["attempt"] + 1 if prior else 1
         thread_id = prior["thread_id"] if resumed else None
         self.store.put(number, "running", attempt, f"issue-{number}", thread_id=thread_id)
+        phase = "codex login"
         try:
             self.authenticate_codex()
+            phase = "worktree preparation"
             if comments is None:
                 comments = self.comments(number)
             worktree = self.worktree(number)
             prompt = self.prompt(issue, comments, resumed)
+            phase = "codex execution or result validation"
             result, thread_id = self.codex(worktree, prompt, thread_id)
+            phase = "issue state verification"
             self.state(self.issue(number))
             if result["status"] == "question":
+                phase = "question handoff"
                 marker = f"<!-- bsf-runner-question issue:{number} attempt:{attempt} -->"
                 if not defer_question:
                     self.comment_once(number, marker, result["question"][:1000])
@@ -501,13 +506,14 @@ class Runner:
                 self.store.put(number, "question", attempt, f"issue-{number}",
                                result["question"], thread_id=thread_id)
                 return {"issue": number, "status": "question"}
+            phase = "verify and publish changes"
             pr, checks = self.verify_and_publish(number, worktree, result)
             self.store.put(number, "done", attempt, f"issue-{number}", checks,
                            thread_id=thread_id, pr=pr)
             return {"issue": number, "status": "done", "pr": pr}
         except (RunnerError, subprocess.TimeoutExpired, ValueError, OSError) as exc:
             reason = str(exc) if isinstance(exc, CodexMissing) else type(exc).__name__
-            print(f"Issue #{number} stopped: {reason}", file=sys.stderr, flush=True)
+            print(f"Issue #{number} stopped in {phase}: {reason}", file=sys.stderr, flush=True)
             marker = f"<!-- bsf-runner-stuck issue:{number} attempt:{attempt} -->"
             try:
                 self.comment_once(number, marker,
@@ -516,7 +522,7 @@ class Runner:
             except (RunnerError, OSError):
                 pass  # The local job record still shows the failure if GitHub is unavailable.
             self.store.put(number, "stuck", attempt, f"issue-{number}",
-                           type(exc).__name__, thread_id=thread_id)
+                           f"{phase}: {type(exc).__name__}", thread_id=thread_id)
             return {"issue": number, "status": "stuck", "reason": type(exc).__name__}
 
 

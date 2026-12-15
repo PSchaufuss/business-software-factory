@@ -144,6 +144,7 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(result["status"], "stuck")
         self.assertEqual(self.runner.record["labels"][0]["name"], "Stuck")
         self.assertNotIn("secret-shaped", self.runner.messages[0]["body"])
+        self.assertEqual(self.store.get(17)["detail"], "codex execution or result validation: RunnerError")
 
     def test_timeout_marks_stuck(self):
         self.runner.raise_agent = TimeoutExpired(["codex", "exec"], 60)
@@ -290,7 +291,8 @@ class RunnerTests(unittest.TestCase):
             self.assertEqual(args[:4], ["codex", "-c", "windows.sandbox=mxc", "exec"])
             self.assertEqual(args[args.index("--sandbox") + 1], "workspace-write")
             self.assertTrue(kwargs["codex_env"])
-        self.assertEqual(calls[2][0][-3:], ["resume", "thread-17", "-"])
+        self.assertEqual(calls[2][0][-5:], ["resume", "--output-schema",
+            str(self.root / "factory/runner/result.schema.json"), "thread-17", "-"])
 
     def test_sqlite_job_history_survives_reopen(self):
         self.store.put(17, "question", 1, "issue-17", "Which page?", "thread-17")
