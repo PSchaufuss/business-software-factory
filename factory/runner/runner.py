@@ -213,6 +213,13 @@ class Runner:
                 self.config.repository.split("/")[0].lower():
             raise RunnerError(f"Issue #{number} has no owner-authored Approved event.")
 
+    def owner_created(self, issue: dict[str, Any]) -> None:
+        user = issue.get("user")
+        author = user.get("login") if isinstance(user, dict) else None
+        if not isinstance(author, str) or author.lower() != \
+                self.config.repository.split("/")[0].lower():
+            raise RunnerError(f"Issue #{issue['number']} was not created by the owner.")
+
     def change_state(self, number: int, target: str) -> None:
         issue = self.issue(number)
         self.state(issue)
@@ -398,6 +405,7 @@ class Runner:
         number = candidate["number"]
         issue = self.issue(number)
         self.state(issue)
+        self.owner_created(issue)
         self.owner_approved(number)
         prior = self.store.get(number)
         if prior and prior["status"] == "done":
