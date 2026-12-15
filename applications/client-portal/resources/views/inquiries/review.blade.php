@@ -30,7 +30,10 @@
         @foreach (['business_name' => ['Virksomhedsnavn', 'text', 'organization'], 'contact_name' => ['Kontaktperson', 'text', 'name'], 'email' => ['E-mail', 'email', 'email'], 'phone' => ['Telefonnummer', 'tel', 'tel'], 'cvr' => ['CVR-nummer (valgfrit)', 'text', 'off']] as $name => [$label, $type, $autocomplete])
             <div class="field">
                 <label for="{{ $name }}">{{ $label }} @if($name !== 'cvr')* @endif</label>
-                <input id="{{ $name }}" name="{{ $name }}" type="{{ $type }}" autocomplete="{{ $autocomplete }}" value="{{ old($name) }}" @if($name !== 'cvr') required @endif>
+                <input id="{{ $name }}" name="{{ $name }}" type="{{ $type }}" autocomplete="{{ $autocomplete }}" value="{{ old($name) }}" @if($name !== 'cvr') required @endif @if($name === 'phone') aria-describedby="phone-help" @endif>
+                @if($name === 'phone')
+                    <small id="phone-help">Vi beder om dit telefonnummer, så vi kan ringe til dig om din henvendelse.</small>
+                @endif
                 @error($name)<p class="error">{{ $message }}</p>@enderror
             </div>
         @endforeach
