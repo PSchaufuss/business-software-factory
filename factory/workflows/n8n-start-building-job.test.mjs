@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { buildWorkflow, selectIssue, verifyDispatch } from './build-n8n-start-building-job.mjs';
+import { buildWorkflow, prepareStart, selectIssue, verifyDispatch } from './build-n8n-start-building-job.mjs';
 
 const issue = {number: 17, state: 'open', labels: [{name: 'Building'}, {name: 'enhancement'}],
   user: {login: 'PSchaufuss'}};
@@ -31,6 +31,18 @@ test('acknowledgment is scoped to the requested issue and is not completion', ()
   assert.throws(() => verify(409, {error: 'worker_busy'}), /HTTP 409/);
 });
 
+test('only a recorded question yields a resume request for its exact attempt', () => {
+  const prepare = (statusCode, body) => new Function('$input', '$', prepareStart)(
+    {first: () => ({json: {statusCode, body}})},
+    () => ({first: () => ({json: {number: 17}})}),
+  );
+  assert.deepEqual(prepare(404, {error: 'not_found'}), [{json: {path: '17'}}]);
+  assert.deepEqual(prepare(200, {issue: 17, status: 'question', attempt: 2}),
+    [{json: {path: '17/resume/2'}}]);
+  assert.deepEqual(prepare(200, {issue: 17, status: 'running'}), []);
+  assert.throws(() => prepare(200, {issue: 18, status: 'question', attempt: 2}), /runner state/);
+});
+
 test('export is inactive and the POST is only downstream of candidate selection', () => {
   const exported = JSON.parse(readFileSync(new URL('./n8n-start-building-job-workflow.json', import.meta.url)));
   assert.deepEqual(exported, buildWorkflow());
@@ -41,5 +53,5 @@ test('export is inactive and the POST is only downstream of candidate selection'
   assert.equal(post[0].credentials, undefined);
   const incoming = Object.entries(exported.connections)
     .filter(([, output]) => output.main.flat().some(connection => connection.node === post[0].name));
-  assert.deepEqual(incoming.map(([name]) => name), ['Select Building Issue']);
+  assert.deepEqual(incoming.map(([name]) => name), ['Prepare Start or Resume']);
 });

@@ -1,4 +1,4 @@
-"""Loopback HTTP trigger and status for the runner's first attempt per Issue."""
+"""Loopback HTTP trigger, resume and status for the runner."""
 
 import hmac
 import json
@@ -48,21 +48,29 @@ def http_server(store, run, token, port):
                     results.append(result)
                 self.send_json(200, {"results": results, "truncated": len(jobs) > RESULT_LIMIT})
                 return
-            match = re.fullmatch(r"/jobs/([1-9][0-9]{0,9})", self.path)
+            path = r"/jobs/([1-9][0-9]{0,9})"
+            if start:
+                path += r"(?:/resume/([1-9][0-9]{0,8}))?"
+            match = re.fullmatch(path, self.path)
             if not match:
                 self.send_json(404, {"error": "not_found"})
                 return
             issue = int(match[1])
+            resume_attempt = int(match[2]) if start and match[2] else None
             if active_issue == issue and not active_job.done():
                 self.send_json(202 if start else 200, {"issue": issue, "status": "running"})
                 return
             job = store.get(issue)
-            if job:
+            if job and (resume_attempt is None or job["attempt"] > resume_attempt):
                 self.send_json(200, {
                     key: job[key] for key in ("issue", "status", "attempt", "branch", "pr")
                 })
                 return
-            if active_issue == issue:
+            if resume_attempt is not None and (
+                    not job or job["status"] != "question" or job["attempt"] != resume_attempt):
+                self.send_json(409, {"issue": issue, "error": "question_attempt_mismatch"})
+                return
+            if active_issue == issue and resume_attempt is None:
                 self.send_json(409, {"issue": issue, "error": "job_not_started"})
                 return
             if not start:
@@ -72,7 +80,8 @@ def http_server(store, run, token, port):
                 self.send_json(409, {"error": "worker_busy"})
                 return
             active_issue = issue
-            active_job = executor.submit(run, issue)
+            active_job = (executor.submit(run, issue) if resume_attempt is None
+                          else executor.submit(run, issue, resume_attempt))
             self.send_json(202, {"issue": issue, "status": "accepted"})
 
         def do_GET(self):

@@ -8,6 +8,46 @@ from runner_http import http_server
 
 
 class RunnerHttpTests(unittest.TestCase):
+    def test_resume_endpoint_uses_expected_attempt_and_deduplicates(self):
+        token = "fake_test_token_without_real_credentials"
+        records = {17: {"issue": 17, "status": "question", "attempt": 1,
+                        "branch": "issue-17", "pr": None}}
+        store = Mock(get=records.get, running=lambda: [])
+
+        def finish(issue, attempt):
+            records[issue] = dict(records[issue], status="done", attempt=attempt + 1, pr=42)
+
+        run = Mock(side_effect=finish)
+
+        def post(server, path):
+            conn = http.client.HTTPConnection(*server.server_address, timeout=5)
+            try:
+                conn.request("POST", path, headers={"Authorization": f"Bearer {token}"})
+                response = conn.getresponse()
+                return response.status, json.loads(response.read())
+            finally:
+                conn.close()
+
+        with http_server(store, run, token, 0) as server:
+            worker = threading.Thread(target=server.serve_forever)
+            worker.start()
+            try:
+                self.assertEqual(post(server, "/jobs/17")[1]["status"], "question")
+                self.assertEqual(post(server, "/jobs/17/resume/2")[0], 409)
+                self.assertEqual(post(server, "/jobs/17/resume/1")[0], 202)
+            finally:
+                server.shutdown()
+                worker.join()
+        with http_server(store, run, token, 0) as server:
+            worker = threading.Thread(target=server.serve_forever)
+            worker.start()
+            try:
+                self.assertEqual(post(server, "/jobs/17/resume/1")[1]["pr"], 42)
+            finally:
+                server.shutdown()
+                worker.join()
+        run.assert_called_once_with(17, 1)
+
     def test_collect_results_is_authenticated_bounded_and_read_only(self):
         token = "fake_test_token_without_real_credentials"
         fixture = {"issue": 17, "status": "question", "attempt": 1, "branch": "issue-17",

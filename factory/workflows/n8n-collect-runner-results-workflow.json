@@ -75,6 +75,247 @@
         480,
         80
       ]
+    },
+    {
+      "id": "994a4df4-c173-4cc7-a1ba-000000000005",
+      "name": "Find Questions",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "\nconst questions = $input.all().map(item => item.json).filter(result => result.status === 'question');\nreturn questions.length ? [{json: {questions}}] : [];"
+      },
+      "position": [
+        700,
+        80
+      ]
+    },
+    {
+      "id": "994a4df4-c173-4cc7-a1ba-000000000006",
+      "name": "List Building Issues",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "GET",
+        "url": "https://api.github.com/repos/PSchaufuss/business-software-factory/issues?state=open&labels=Building&per_page=100",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
+        "options": {
+          "timeout": 10000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "position": [
+        920,
+        80
+      ]
+    },
+    {
+      "id": "994a4df4-c173-4cc7-a1ba-000000000007",
+      "name": "Match Building Issue",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "\nconst {statusCode, body} = $input.first().json;\nconst {questions} = $('Find Questions').first().json;\nif (statusCode !== 200 || !Array.isArray(body) || body.length >= 100)\n  throw new Error('Could not read the complete Building list.');\nconst building = body.filter(issue => !issue.pull_request);\nif (building.length === 0) return [];\nif (building.length !== 1) throw new Error('Expected only one Building Issue.');\nconst issue = building[0];\nconst question = questions.find(result => result.issue === issue.number);\nif (!question) return [];\nconst stateLabels = issue.labels?.map(label => label.name)\n  .filter(label => [\"Ideas\",\"Refining\",\"Ready for approval\",\"Approved\",\"Building\",\"Waiting for you\",\"Stuck\",\"Your QA\",\"Done\"].includes(label));\nif (issue.state !== 'open' || issue.user?.login?.toLowerCase() !== \"pschaufuss\" ||\n    stateLabels?.join(',') !== 'Building')\n  throw new Error('Pending question does not belong to an eligible Building Issue.');\nreturn [{json: question}];"
+      },
+      "position": [
+        1140,
+        80
+      ]
+    },
+    {
+      "id": "994a4df4-c173-4cc7-a1ba-000000000008",
+      "name": "Read Question Comments",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'https://api.github.com/repos/PSchaufuss/business-software-factory/issues/' + $json.issue + '/comments?per_page=100' }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
+        "options": {
+          "timeout": 10000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "position": [
+        1360,
+        80
+      ]
+    },
+    {
+      "id": "994a4df4-c173-4cc7-a1ba-000000000009",
+      "name": "Plan Question Comment",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "\nconst {statusCode, body} = $input.first().json;\nconst {issue, attempt, question} = $('Match Building Issue').first().json;\nif (statusCode !== 200 || !Array.isArray(body) || body.length >= 100)\n  throw new Error('Could not read the complete issue discussion.');\nconst marker = '<!-- bsf-runner-question issue:' + issue + ' attempt:' + attempt + ' -->';\nconst authored = body.filter(comment => comment.user?.login?.toLowerCase() === \"pschaufuss\");\nconst posted = authored.filter(comment => comment.body?.startsWith(marker + '\\n'));\nif (posted.length > 1) throw new Error('Multiple matching runner questions.');\nif (posted.length && authored.some(comment => comment.id > posted[0].id &&\n    /^BSF answer:\\s*\\S/.test(comment.body?.trim() || ''))) return [];\nconst quoted = question.replaceAll('&', '&amp;').replaceAll('<', '&lt;')\n  .replaceAll('>', '&gt;').replaceAll('@', '&#64;').split(/\\r?\\n/).map(line => '> ' + line).join('\\n');\nconst comment = marker + '\\n' + quoted +\n  '\\n\\nStart your reply with BSF answer: and add your choice. Then replace Waiting for you with Approved.';\nreturn [{json: {issue, marker, comment, needsComment: posted.length === 0}}];"
+      },
+      "position": [
+        1580,
+        80
+      ]
+    },
+    {
+      "id": "994a4df4-c173-4cc7-a1ba-000000000010",
+      "name": "Needs Question Comment?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "question-required",
+              "leftValue": "={{ $json.needsComment }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ]
+        }
+      },
+      "position": [
+        1800,
+        80
+      ]
+    },
+    {
+      "id": "994a4df4-c173-4cc7-a1ba-000000000011",
+      "name": "Post Question",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://api.github.com/repos/PSchaufuss/business-software-factory/issues/' + $json.issue + '/comments' }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
+        "options": {
+          "timeout": 10000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "responseFormat": "json"
+            }
+          }
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({body: $json.comment}) }}"
+      },
+      "position": [
+        2020,
+        0
+      ]
+    },
+    {
+      "id": "994a4df4-c173-4cc7-a1ba-000000000012",
+      "name": "Verify Question Comment",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "\nconst {statusCode, body} = $input.first().json;\nconst {marker, issue} = $('Plan Question Comment').first().json;\nif (statusCode !== 201 || !Number.isSafeInteger(body?.id) ||\n    body.user?.login?.toLowerCase() !== \"pschaufuss\" || !body.body?.startsWith(marker + '\\n'))\n  throw new Error('GitHub did not confirm the owner question comment.');\nreturn [{json: {issue}}];"
+      },
+      "position": [
+        2240,
+        0
+      ]
+    },
+    {
+      "id": "994a4df4-c173-4cc7-a1ba-000000000013",
+      "name": "Re-read Before Waiting",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'https://api.github.com/repos/PSchaufuss/business-software-factory/issues/' + $('Plan Question Comment').first().json.issue }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
+        "options": {
+          "timeout": 10000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "position": [
+        2460,
+        80
+      ]
+    },
+    {
+      "id": "994a4df4-c173-4cc7-a1ba-000000000014",
+      "name": "Prepare Waiting State",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "\nconst {statusCode, body} = $input.first().json;\nconst {issue} = $('Plan Question Comment').first().json;\nif (statusCode !== 200 || body?.number !== issue || body.state !== 'open' || body.pull_request ||\n    body.user?.login?.toLowerCase() !== \"pschaufuss\")\n  throw new Error('Could not re-read the question Issue.');\nconst states = [\"Ideas\",\"Refining\",\"Ready for approval\",\"Approved\",\"Building\",\"Waiting for you\",\"Stuck\",\"Your QA\",\"Done\"];\nconst labels = body.labels.map(label => label.name);\nif (labels.filter(label => states.includes(label)).join(',') !== 'Building') return [];\nreturn [{json: {issue, labels: [...labels.filter(label => !states.includes(label)), 'Waiting for you']}}];"
+      },
+      "position": [
+        2680,
+        80
+      ]
+    },
+    {
+      "id": "994a4df4-c173-4cc7-a1ba-000000000015",
+      "name": "Set Waiting for You",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ 'https://api.github.com/repos/PSchaufuss/business-software-factory/issues/' + $json.issue }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
+        "options": {
+          "timeout": 10000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "responseFormat": "json"
+            }
+          }
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({labels: $json.labels}) }}"
+      },
+      "position": [
+        2900,
+        80
+      ]
+    },
+    {
+      "id": "994a4df4-c173-4cc7-a1ba-000000000016",
+      "name": "Verify Waiting State",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "\nconst {statusCode, body} = $input.first().json;\nconst {issue} = $('Prepare Waiting State').first().json;\nconst states = [\"Ideas\",\"Refining\",\"Ready for approval\",\"Approved\",\"Building\",\"Waiting for you\",\"Stuck\",\"Your QA\",\"Done\"];\nif (statusCode !== 200 || body?.number !== issue ||\n    body.labels?.map(label => label.name).filter(label => states.includes(label)).join(',') !== 'Waiting for you')\n  throw new Error('GitHub did not confirm Waiting for you.');\nreturn [{json: {issue, status: 'Waiting for you'}}];"
+      },
+      "position": [
+        3120,
+        80
+      ]
     }
   ],
   "connections": {
@@ -105,6 +346,145 @@
         [
           {
             "node": "Collect Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Collect Results": {
+      "main": [
+        [
+          {
+            "node": "Find Questions",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find Questions": {
+      "main": [
+        [
+          {
+            "node": "List Building Issues",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List Building Issues": {
+      "main": [
+        [
+          {
+            "node": "Match Building Issue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Match Building Issue": {
+      "main": [
+        [
+          {
+            "node": "Read Question Comments",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Question Comments": {
+      "main": [
+        [
+          {
+            "node": "Plan Question Comment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Plan Question Comment": {
+      "main": [
+        [
+          {
+            "node": "Needs Question Comment?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Needs Question Comment?": {
+      "main": [
+        [
+          {
+            "node": "Post Question",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Re-read Before Waiting",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Post Question": {
+      "main": [
+        [
+          {
+            "node": "Verify Question Comment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify Question Comment": {
+      "main": [
+        [
+          {
+            "node": "Re-read Before Waiting",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Re-read Before Waiting": {
+      "main": [
+        [
+          {
+            "node": "Prepare Waiting State",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Waiting State": {
+      "main": [
+        [
+          {
+            "node": "Set Waiting for You",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Waiting for You": {
+      "main": [
+        [
+          {
+            "node": "Verify Waiting State",
             "type": "main",
             "index": 0
           }
