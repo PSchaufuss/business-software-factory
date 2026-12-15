@@ -398,7 +398,7 @@ class Runner:
             raise RunnerError("Staged change contains a likely secret; owner review required.")
         checks = ["git diff --cached --check: passed"]
         if any(path.startswith("factory/") for path in changed):
-            tests = sorted((worktree / "factory/workflows").glob("*.test.mjs"))
+            tests = sorted((worktree / "factory/workflows").rglob("*.test.mjs"))
             if tests:
                 self.command(["node", "--test", *map(str, tests)], cwd=worktree,
                              timeout=300)

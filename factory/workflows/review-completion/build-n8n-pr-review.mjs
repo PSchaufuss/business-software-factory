@@ -4,7 +4,8 @@ import { readFileSync, writeFileSync } from 'node:fs';
 const name = 'BSF - Review Pull Request';
 export const repository = 'PSchaufuss/business-software-factory';
 const api = 'https://api.github.com/repos/' + repository;
-const prompt = readFileSync(new URL('./pr-review-prompt.md', import.meta.url), 'utf8').trim();
+const prompt = readFileSync(new URL('./pr-review-prompt.md', import.meta.url), 'utf8')
+  .replace(/\r\n/g, '\n').trim();
 
 const contextTrigger = node('Receive Context Request', 'n8n-nodes-base.executeWorkflowTrigger',
   1.1, {inputSource: 'passthrough'}, 0);

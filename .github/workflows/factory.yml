@@ -26,18 +26,12 @@ jobs:
         with:
           python-version: '3.13'
       - run: python -m unittest discover -s factory/runner -p 'test_*.py' -v
-      - run: node factory/workflows/build-n8n-idea-refinement.mjs
-      - run: git diff --exit-code -- factory/workflows/n8n-idea-refinement-workflow.json
-      - run: node --test factory/workflows/n8n-idea-refinement.test.mjs
-      - run: node factory/workflows/build-n8n-approved-dispatch.mjs
-      - run: git diff --exit-code -- factory/workflows/n8n-approved-dispatch-workflow.json
-      - run: node --test factory/workflows/n8n-approved-dispatch.test.mjs
-      - run: node factory/workflows/build-n8n-feedback-refinement.mjs
-      - run: git diff --exit-code -- factory/workflows/n8n-feedback-refinement-workflow.json
-      - run: node --test factory/workflows/n8n-feedback-refinement.test.mjs
-      - run: node factory/workflows/build-n8n-pr-lifecycle.mjs
-      - run: git diff --exit-code -- factory/workflows/n8n-pr-to-qa-workflow.json factory/workflows/n8n-qa-to-done-workflow.json
-      - run: node --test factory/workflows/n8n-pr-lifecycle.test.mjs
-      - run: node factory/workflows/build-n8n-pr-review.mjs
-      - run: git diff --exit-code -- factory/workflows/n8n-pr-review-workflow.json
-      - run: node --test factory/workflows/n8n-pr-review.test.mjs
+      - run: node factory/workflows/task-intake/build-n8n-idea-refinement.mjs
+      - run: node factory/workflows/task-intake/build-n8n-approved-dispatch.mjs
+      - run: node factory/workflows/task-intake/build-n8n-feedback-refinement.mjs
+      - run: node factory/workflows/runner/build-n8n-start-building-job.mjs
+      - run: node factory/workflows/runner/build-n8n-collect-runner-results.mjs
+      - run: node factory/workflows/review-completion/build-n8n-pr-lifecycle.mjs
+      - run: node factory/workflows/review-completion/build-n8n-pr-review.mjs
+      - run: git diff --exit-code -- factory/workflows
+      - run: node --test "factory/workflows/*/*.test.mjs"

@@ -4,8 +4,8 @@ import { dirname, join } from 'node:path';
 import { createHash } from 'node:crypto';
 
 const directory = dirname(fileURLToPath(import.meta.url));
-const prompt = readFileSync(join(directory, '..', 'prompts', 'refine-task.md'), 'utf8').replace(/\r\n/g, '\n');
-const template = readFileSync(join(directory, '..', 'templates', 'task-specification.md'), 'utf8').replace(/\r\n/g, '\n');
+const prompt = readFileSync(join(directory, '..', '..', 'prompts', 'refine-task.md'), 'utf8').replace(/\r\n/g, '\n');
+const template = readFileSync(join(directory, '..', '..', 'templates', 'task-specification.md'), 'utf8').replace(/\r\n/g, '\n');
 const repository = 'PSchaufuss/business-software-factory';
 const states = ['Ideas', 'Refining', 'Ready for approval', 'Approved', 'Building', 'Waiting for you', 'Stuck', 'Your QA', 'Done'];
 
