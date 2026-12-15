@@ -166,7 +166,7 @@ class Runner:
 
     def command(self, args: list[str], *, cwd: Path | None = None,
                 input_text: str | None = None, timeout: int = 60,
-                codex_env: bool = False) -> str:
+                codex_env: bool = False, include_stderr: bool = False) -> str:
         env = os.environ.copy()
         env.pop("BSF_RUNNER_HTTP_TOKEN", None)
         if codex_env:
@@ -181,7 +181,7 @@ class Runner:
         )
         if result.returncode:
             raise RunnerError(f"Command {args[0]} failed (exit {result.returncode}).")
-        return result.stdout
+        return result.stdout + "\n" + result.stderr if include_stderr else result.stdout
 
     def api(self, path: str, method: str = "GET",
             payload: dict[str, Any] | None = None) -> Any:
@@ -293,7 +293,7 @@ class Runner:
 
     def authenticate_codex(self) -> None:
         try:
-            status = self.command(["codex", "login", "status"], codex_env=True)
+            status = self.command(["codex", "login", "status"], codex_env=True, include_stderr=True)
         except FileNotFoundError as exc:
             raise CodexMissing("Codex CLI was not found on the runner's PATH.") from exc
         if "Logged in using ChatGPT" not in status:
