@@ -274,3 +274,16 @@ node --test factory/workflows/n8n-pr-lifecycle.test.mjs
 
 The tests use synthetic API responses. Live behavior, imported credentials, and
 the exact GitHub permissions require the owner's manual test in local n8n.
+
+## Manual PR review
+
+Import [n8n-pr-review-workflow.json](n8n-pr-review-workflow.json) into a new workflow named **BSF - Review Pull Request**. Keep it unpublished for the manual trial. Its only trigger is **Manual test**.
+
+1. In **Read PR**, **Read Issue**, **Read Issue Comments**, **Read PR Files**, and **Verify PR Snapshot**, choose the same **GitHub API** credential. Prefer a separate fine-grained GitHub token restricted to `PSchaufuss/business-software-factory`, with **Issues: Read-only**, **Pull requests: Read-only**, and the required **Metadata: Read-only**. The workflow makes five GitHub GET requests and has no GitHub write nodes.
+2. In **OpenAI Review Model**, choose your existing OpenAI API credential for this local n8n instance, for example **OpenAI BSF Factory (Local)**. The default is **GPT-6.1 Terra** with **Use Responses API** enabled and the provider's default reasoning effort. Keep the Responses API enabled for tool calling. Running the agent uses the selected OpenAI API account. Changing the account requires selecting a different credential in this node.
+3. Before sending the context to the model, check that the Issue, recent comments, PR description and diff contain only synthetic test material. In **Select PR**, set `prNumber` to the PR number and `confirmSynthetic` to `true`. Choose a PR from this repository's `issue-N` branch to `main` with 1 to 20 modified files. A previously merged test PR is accepted.
+4. Click **Execute workflow** from **Manual test**. For a credential check without a model call, execute **Prepare Review Context** first and inspect the resulting packet. In a full run, inspect **PR Review Agent** for the tool call and open **Review Report → Output** for the advisory Markdown, Issue and PR numbers, head commit, and input limitations.
+
+The prompt is in **PR Review Agent → Options → System Message**. The source copy is [pr-review-prompt.md](pr-review-prompt.md). The single **Call n8n Workflow Tool** node contains an embedded workflow that returns a bounded snapshot of the Issue, its recent discussion, and the PR evidence. The embedded workflow is included in the export. Import into an empty workflow so the context node keeps its original name. The agent cannot choose URLs or credentials. Reports remain in n8n; the workflow neither posts review comments nor changes labels or approvals.
+
+The tool's **Source** must be fixed to **Define Below**. The separate **Workflow JSON** field reads the JSON string prepared by **Prepare Review Context**.
