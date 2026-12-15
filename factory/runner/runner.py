@@ -176,7 +176,7 @@ class Runner:
                          "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN"):
                 env.pop(name, None)
         result = subprocess.run(
-            args, cwd=cwd or self.config.root, input=input_text, text=True,
+            args, cwd=cwd or self.config.root, input=input_text, encoding="utf-8",
             capture_output=True, timeout=timeout, env=env, check=False,
         )
         if result.returncode:
