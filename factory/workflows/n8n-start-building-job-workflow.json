@@ -1,0 +1,180 @@
+{
+  "name": "BSF - Start Building Job",
+  "active": false,
+  "nodes": [
+    {
+      "id": "33129d03-4866-483a-8407-000000000001",
+      "name": "Every minute",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 1
+            }
+          ]
+        }
+      },
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": "33129d03-4866-483a-8407-000000000002",
+      "name": "Manual test",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "parameters": {},
+      "position": [
+        0,
+        160
+      ]
+    },
+    {
+      "id": "33129d03-4866-483a-8407-000000000003",
+      "name": "List Building Issues",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "GET",
+        "url": "https://api.github.com/repos/PSchaufuss/business-software-factory/issues?state=open&labels=Building&per_page=100",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
+        "options": {
+          "timeout": 10000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "position": [
+        240,
+        80
+      ]
+    },
+    {
+      "id": "33129d03-4866-483a-8407-000000000004",
+      "name": "Select Building Issue",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "\nconst {statusCode, body} = $input.first().json;\nif (statusCode !== 200 || !Array.isArray(body) || body.length >= 100)\n  throw new Error('Could not read the complete Building list.');\nconst issues = body.filter(issue => !issue.pull_request);\nif (issues.length === 0) return [];\nif (issues.length !== 1) throw new Error('Expected only one Building Issue.');\nconst issue = issues[0];\nconst states = [\"Ideas\",\"Refining\",\"Ready for approval\",\"Approved\",\"Building\",\"Waiting for you\",\"Stuck\",\"Your QA\",\"Done\"];\nconst issueStates = issue.labels?.map(label => label.name).filter(label => states.includes(label));\nif (!Number.isSafeInteger(issue.number) || issue.number < 1 || issue.number > 9999999999 ||\n    issue.state !== 'open' || issueStates?.join(',') !== 'Building')\n  throw new Error('Expected an open Issue with Building as its only factory state.');\nif (issue.user?.login?.toLowerCase() !== \"pschaufuss\")\n  throw new Error('Building Issue was not created by the repository owner.');\nreturn [{json: {number: issue.number}}];"
+      },
+      "position": [
+        480,
+        80
+      ]
+    },
+    {
+      "id": "33129d03-4866-483a-8407-000000000005",
+      "name": "Start Runner Job",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://host.docker.internal:8765/jobs/' + $json.number }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 5000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "responseFormat": "json",
+              "neverError": true
+            }
+          }
+        }
+      },
+      "position": [
+        720,
+        80
+      ]
+    },
+    {
+      "id": "33129d03-4866-483a-8407-000000000006",
+      "name": "Verify Runner Acknowledgment",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "\nconst {number} = $('Select Building Issue').first().json;\nconst {statusCode, body} = $input.first().json;\nconst allowed = statusCode === 202 ? ['accepted', 'running'] :\n  statusCode === 200 ? ['running', 'done', 'question', 'stuck'] : [];\nif (body?.issue !== number || !allowed.includes(body.status))\n  throw new Error('Runner did not acknowledge issue #' + number + ' (HTTP ' + statusCode + ').');\nreturn [{json: {issue: number, status: body.status, statusCode}}];"
+      },
+      "position": [
+        960,
+        80
+      ]
+    }
+  ],
+  "connections": {
+    "Every minute": {
+      "main": [
+        [
+          {
+            "node": "List Building Issues",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Manual test": {
+      "main": [
+        [
+          {
+            "node": "List Building Issues",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List Building Issues": {
+      "main": [
+        [
+          {
+            "node": "Select Building Issue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Select Building Issue": {
+      "main": [
+        [
+          {
+            "node": "Start Runner Job",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Start Runner Job": {
+      "main": [
+        [
+          {
+            "node": "Verify Runner Acknowledgment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Europe/Copenhagen"
+  }
+}

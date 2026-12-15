@@ -296,3 +296,13 @@ Import [n8n-runner-connection-workflow.json](n8n-runner-connection-workflow.json
 3. Use **Execute workflow**. Open **Verify Runner Connection → Output**. The expected output is `runnerReachable: true`, `credentialAccepted: true`, and `statusCode: 404`. The 404 is expected because the probe uses an unused job ID. A 401 means the runner rejected the credential.
 
 Keep the probe unpublished. A successful result establishes that the n8n HTTP Request node can reach the runner and authenticate. A separate supervised workflow will be needed to start a coding job and handle its result.
+
+## Start a Building job (Basic B)
+
+[n8n-start-building-job-workflow.json](n8n-start-building-job-workflow.json) is an inactive export. **BSF - Dispatch Approved** still sets `Building`. This companion workflow checks the repository every minute when published and sends a POST to the runner for a single owner-created Issue whose only factory state is `Building`. The runner independently checks the owner approval event and prevents duplicate starts. The workflow does not modify GitHub.
+
+For the first supervised trial, import it unpublished. Select the repository GitHub credential in **List Building Issues** and the runner Header Auth credential in **Start Runner Job**. Start the runner in HTTP mode. With the queue empty, a manual test should stop at **Select Building Issue**. When the owner is ready for a live test, they approve one synthetic Issue and wait for dispatch to set `Building`. Use the manual trigger and inspect **Verify Runner Acknowledgment**. An accepted response means the runner received the request. It does not show that coding has completed. After a temporary connection error, check the existing job before rerunning. The runner reports an existing job without starting another attempt.
+
+The runner still writes questions, failures and PRs to GitHub itself. n8n result collection and automatic resume after an owner answer need separate work. Keep the start workflow unpublished until the supervised trial is ready.
+
+Regenerate the export with `node factory/workflows/build-n8n-start-building-job.mjs` and check it with `node --test factory/workflows/n8n-start-building-job.test.mjs`.
