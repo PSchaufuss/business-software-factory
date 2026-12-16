@@ -2,22 +2,22 @@
 
 ```mermaid
 flowchart LR
-  Owner["Owner"] <-->|"Issues, answers, approval and merge"| GH["GitHub<br/>Issues, pull requests and main"]
-  GH <-->|"Polls and updates labels and comments"| N["n8n<br/>Local Docker"]
-  N <-->|"Issue refinement and PR review"| AI["OpenAI API"]
-  N <-->|"Local HTTP: start, resume and read results"| R["Python runner<br/>Windows host"]
-  R <-->|"Runs agent and receives its result"| C["Codex CLI<br/>Issue branch and worktree"]
-  R <-->|"Job status and attempts"| State[("SQLite")]
-  R -->|"Checks changes, pushes branch and opens PR"| GH
-  GH -.->|"Merged portal code"| App["Laravel / Livewire<br/>Client portal"]
-  App <-->|"Reads and writes inquiries"| DB[("PostgreSQL")]
+  Owner[Owner] -->|"issues, approval, merge"| GH[(GitHub Issues and PRs)]
+  GH <-->|"polling, labels, comments"| N[n8n]
+  N <-->|"jobs and results"| R["Python runner<br/>Basic B"]
+  R -->|"starts or resumes"| C[Codex CLI]
+  C -->|"changes and result"| R
+  R -->|"tests, push and PR creation"| GH
+  N -->|"questions and AI PR reviews"| GH
+  GH -->|"merged portal code"| App["Laravel product case"]
+  App <--> DB[("PostgreSQL<br/>product data")]
 ```
 
 The owner approves the task in GitHub and decides whether to merge the pull request. n8n refines issues and starts or resumes approved jobs over authenticated local HTTP. The runner invokes Codex for one issue at a time, records attempts in SQLite, and runs its checks before pushing the branch and opening a pull request.
 
 Collect Runner Results posts the agent's question to the issue and moves it to `Waiting for you`. PR to Your QA marks the issue for human review. Review Pull Request checks open factory pull requests every five minutes and posts an advisory comment on GitHub if the head commit lacks one. QA to Done updates the issue after the owner's merge.
 
-The portal and PostgreSQL are the product case. The dashed arrow shows the source of the portal code after merge. The portal runs locally with Docker Compose.
+The portal and PostgreSQL are the product case. The arrow from GitHub to Laravel shows the source of the portal code after merge. The portal runs locally with Docker Compose.
 
 ## Ownership
 
