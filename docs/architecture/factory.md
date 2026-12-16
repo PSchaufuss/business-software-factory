@@ -2,24 +2,31 @@
 
 ```mermaid
 flowchart LR
-  Owner[Owner] -->|writes and approves| GH[(GitHub Issues and PRs)]
-  GH <-->|polling, labels, comments| N[n8n]
-  N -->|approved job| R[Python runner, Basic B]
-  R -->|bounded invocation| C[Codex CLI]
-  C -->|code changes| R
-  R -->|branch push| GH
-  N -->|result handling| GH
-  GH -->|reviewed tasks| App[Laravel product case]
-  App <--> DB[(PostgreSQL product data)]
+  Owner[Owner] -->|"issues, approval, merge"| GH[(GitHub Issues and PRs)]
+  GH <-->|"polling, labels, comments"| N[n8n]
+  N <-->|"jobs and results"| R["Python runner<br/>Basic B"]
+  R -->|"starts or resumes"| C[Codex CLI]
+  C -->|"changes and result"| R
+  R -->|"tests, push and PR creation"| GH
+  N -->|"questions and AI PR reviews"| GH
+  GH -->|"merged portal code"| App["Laravel product case"]
+  App <--> DB[("PostgreSQL<br/>product data")]
 ```
+
+The owner approves the task in GitHub and decides whether to merge the pull request. n8n refines issues and starts or resumes approved jobs over authenticated local HTTP. The runner invokes Codex for one issue at a time, records attempts in SQLite, and runs its checks before pushing the branch and opening a pull request.
+
+Collect Runner Results posts the agent's question to the issue and moves it to `Waiting for you`. PR to Your QA marks the issue for human review. Review Pull Request checks open factory pull requests every five minutes and posts an advisory comment on GitHub if the head commit lacks one. QA to Done updates the issue after the owner's merge.
+
+The portal and PostgreSQL are the product case. The arrow from GitHub to Laravel shows the source of the portal code after merge. The portal runs locally with Docker Compose.
 
 ## Ownership
 
 | Component | Authoritative for | Not authoritative for |
 | --- | --- | --- |
 | GitHub | Factory tasks, labels, comments, branches, PRs | Product customer records |
-| n8n | Workflow coordination and AI refinement execution | Approval, product business rules, durable runner jobs |
+| n8n | Workflow coordination, issue refinement, and advisory PR review | Approval, merge, product business rules, durable runner jobs |
 | Runner | Job lifecycle, concurrency, timeouts, execution results | Human approval, product data |
+| SQLite | Local runner status and attempt history | Issue approval or customer records |
 | Laravel | Product rules and application API/UI | Factory issue state |
 | PostgreSQL | Laravel product records | GitHub task state |
 
@@ -27,7 +34,7 @@ If Neo4j is added, it serves as derived memory rather than an approval source.
 
 ## State rules
 
-`Ideas -> Refining -> Ready for approval -> Approved -> Building -> Your QA -> Done` is the successful path. Owner comments can return Ready for approval to Refining. In Basic B, a question moves Building to Waiting for you, and an owner answer returns it to Approved. A failure or 30-minute timeout moves Building to Stuck; only the owner retries or closes it. A review comment may return Your QA to Approved. Exactly one state label should be present. Only the owner sets Approved or merges.
+`Ideas -> Refining -> Ready for approval -> Approved -> Building -> Your QA -> Done` is the successful path. Owner comments can return Ready for approval to Refining. In Basic B, a question moves Building to Waiting for you. The owner answers and sets Approved again to resume the job. A failure or 30-minute Codex timeout can move Building to Stuck. Exactly one state label should be present. Only the owner sets Approved or merges.
 
 Basic A handles coding-agent questions in the manual agent session. Waiting for you and Stuck are Basic B states.
 
